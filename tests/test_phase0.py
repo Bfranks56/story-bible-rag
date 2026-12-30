@@ -76,13 +76,24 @@ def test_call_openai_chat_returns_tuple(monkeypatch):
     mock_response.choices[0].message.content = "Test response"
     mock_response.usage.total_tokens = 55
 
-    monkeypatch.setattr(chat.client.chat.completions, "create", lambda **kw: mock_response)
+    client = MagicMock()
+    client.chat.completions.create.return_value = mock_response
+    monkeypatch.setattr(chat, "get_openai_client", lambda: client)
 
     result = chat._call_openai_chat("some prompt")
     assert isinstance(result, tuple), "_call_openai_chat should return a tuple"
     content, tokens = result
     assert content == "Test response"
     assert tokens == 55
+    client.chat.completions.create.assert_called_once_with(
+        model="gpt-4o-mini",
+        messages=[
+            {"role": "system", "content": chat.SYSTEM_PROMPT},
+            {"role": "user", "content": "some prompt"},
+        ],
+        temperature=0.7,
+        max_tokens=500,
+    )
 
 
 def test_call_openai_chat_tokens_zero_when_usage_missing(monkeypatch):
@@ -91,7 +102,9 @@ def test_call_openai_chat_tokens_zero_when_usage_missing(monkeypatch):
     mock_response.choices[0].message.content = "Hello"
     mock_response.usage = None
 
-    monkeypatch.setattr(chat.client.chat.completions, "create", lambda **kw: mock_response)
+    client = MagicMock()
+    client.chat.completions.create.return_value = mock_response
+    monkeypatch.setattr(chat, "get_openai_client", lambda: client)
 
     _, tokens = chat._call_openai_chat("prompt")
     assert tokens == 0

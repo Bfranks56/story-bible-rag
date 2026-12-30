@@ -6,15 +6,11 @@ import os
 import json
 import uuid
 import datetime
-from dotenv import load_dotenv
-from openai import OpenAI
 import faiss
 import pickle
 import numpy as np
 from web_search import search_web
-
-load_dotenv()
-client = OpenAI(api_key=os.getenv('OPENAI_API_KEY'))
+from openai_client import get_openai_client
 
 # Constants
 MODEL = "gpt-4o-mini"
@@ -122,7 +118,7 @@ def search_story_bible(query, k=3):
     index, metadata = load_index_and_metadata()
 
     # get query embedding
-    response = client.embeddings.create(
+    response = get_openai_client().embeddings.create(
         input=query,
         model="text-embedding-3-small"
     )
@@ -233,7 +229,7 @@ def build_expansion_prompt(question, search_results):
 
 def _call_openai_chat(prompt, system_prompt=SYSTEM_PROMPT, max_tokens=500, temperature=0.7):
     """Helper function to make OpenAI chat completion calls"""
-    response = client.chat.completions.create(
+    response = get_openai_client().chat.completions.create(
         model=MODEL,
         messages=[
             {"role": "system", "content": system_prompt}, 

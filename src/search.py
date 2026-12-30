@@ -2,11 +2,6 @@
 Search system - finds relevant content from vector database
 """
 
-import os
-from dotenv import load_dotenv
-
-load_dotenv()
-
 def search_content(query):
     """Search for relevant story bible content.
     

@@ -4,17 +4,12 @@ Ingestion system - loads story bible files into vector database
 
 import os
 import glob
-from openai import OpenAI
-from dotenv import load_dotenv
 import json
 import time
 import faiss
 import numpy as np
 import pickle
-
-#load env variables
-load_dotenv()
-client = OpenAI(api_key=os.getenv('OPENAI_API_KEY'))
+from openai_client import get_openai_client
 
 def create_faiss_index(sections):
     """Create FAISS index from sections with embeddings"""
@@ -63,6 +58,7 @@ def save_index_and_metadata(index, metadata, base_path="data/"):
 
 def get_embeddings(text, model="text-embedding-3-small"):
     """Get embeddings for a piece of text"""
+    client = get_openai_client()
     try:
         response = client.embeddings.create(
             input=text,
@@ -75,6 +71,7 @@ def get_embeddings(text, model="text-embedding-3-small"):
 
 def get_embeddings_batch(texts, model="text-embedding-3-small"):
      """Get embeddings for multiple texts at once (more efficient)"""
+     client = get_openai_client()
      try:
          response = client.embeddings.create(
              input=texts,
