@@ -222,6 +222,8 @@ A thread ID is printed at startup. Save it to resume the same conversation in a 
 ```bash
 python -m pytest tests/ -v
 ```
+The tests do not require an OpenAI API key. Configuration is loaded when an
+OpenAI operation is first attempted; without a key, that operation reports an error.
 
 ### Re-ingest (when to run `ingest.py` again)
 - After adding new files to `characters/`, `world/`, or `story/`

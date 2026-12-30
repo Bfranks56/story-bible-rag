@@ -1,12 +1,10 @@
 import faiss
 import pickle
 import numpy as np
-from openai import OpenAI
-from dotenv import load_dotenv
-import os
-
-load_dotenv()
-client = OpenAI(api_key=os.getenv('OPENAI_API_KEY'))
+if __package__:
+    from .openai_client import get_openai_client
+else:
+    from openai_client import get_openai_client
 
 def load_index_and_metadata(base_path="data/"):
     """Load FAISS index and metadata from disk"""
@@ -25,7 +23,7 @@ def search_story_bible(query, k=3):
     index, metadata = load_index_and_metadata()
 
     # get query embedding
-    response = client.embeddings.create(
+    response = get_openai_client().embeddings.create(
         input=query,
         model="text-embedding-3-small"
     )
