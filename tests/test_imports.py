@@ -59,6 +59,38 @@ assert "OPENAI_API_KEY" not in os.environ
     assert result.returncode == 0, result.stderr
 
 
+def test_search_module_package_import_without_source_on_path(tmp_path):
+    repo_dir = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env.pop("OPENAI_API_KEY", None)
+    script = """
+import socket
+import sys
+import dotenv
+import openai
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("import attempted configuration, client creation, or network access")
+
+dotenv.load_dotenv = forbidden
+openai.OpenAI = forbidden
+socket.socket.connect = forbidden
+socket.socket.connect_ex = forbidden
+socket.create_connection = forbidden
+sys.path.insert(0, sys.argv[1])
+import src.test_search
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(repo_dir)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize(
     "operation",
     [

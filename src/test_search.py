@@ -1,7 +1,10 @@
 import faiss
 import pickle
 import numpy as np
-from openai_client import get_openai_client
+if __package__:
+    from .openai_client import get_openai_client
+else:
+    from openai_client import get_openai_client
 
 def load_index_and_metadata(base_path="data/"):
     """Load FAISS index and metadata from disk"""
