@@ -102,8 +102,52 @@ def test_missing_or_unclosed_front_matter_preserves_original_body():
         result = read_metadata(text)
         assert result.body == text
         assert result.metadata == {}
+        assert result.original_text == text
         assert result.diagnostics[0].code == code
         assert "missing_field" in codes(validate_metadata(result.metadata))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\ntitle: A\nlegacy_date: 2026-02-30\n---\n# A\n",
+        "---\ntitle: A\nlegacy: !!int invalid\n---\n# A\n",
+    ],
+)
+def test_constructor_failures_are_structured_and_preserve_original_input(text):
+    result = read_metadata(text)
+    assert result.metadata == {}
+    assert result.body == text
+    assert result.original_text == text
+    assert len(result.diagnostics) == 1
+    assert result.diagnostics[0].code == "invalid_yaml"
+    assert result.diagnostics[0].location.startswith("line ")
+    assert result.diagnostics[0].remedy
+
+
+def test_indented_delimiter_in_block_scalar_is_preserved_and_round_trips():
+    text = (
+        "---\n"
+        "title: A\n"
+        "legacy_notes: |\n"
+        "  first\n"
+        "  ---\n"
+        "  last\n"
+        "---\n"
+        "# A\n"
+    )
+    result = read_metadata(text)
+    assert not result.diagnostics
+    assert result.metadata["legacy_notes"] == "first\n---\nlast\n"
+    assert result.body == "# A\n"
+    assert result.original_text == text
+
+    reconstructed = "---\n" + yaml.safe_dump(result.metadata, sort_keys=False) + "---\n" + result.body
+    reread = read_metadata(reconstructed)
+    assert not reread.diagnostics
+    assert reread.metadata == result.metadata
+    assert reread.body == result.body
+    assert reread.original_text == reconstructed
 
 
 @pytest.mark.parametrize(

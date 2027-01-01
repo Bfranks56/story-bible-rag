@@ -32,6 +32,7 @@ class MetadataRead:
     metadata: dict[str, Any]
     body: str
     diagnostics: tuple[Diagnostic, ...]
+    original_text: str = ""
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -51,44 +52,88 @@ class _StrictLoader(yaml.SafeLoader):
         return mapping
 
 
+def _constructor_error_location(source: str) -> str:
+    """Locate a scalar that SafeLoader cannot construct."""
+    try:
+        node = yaml.compose(source, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return "front matter"
+    if node is None:
+        return "front matter"
+
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, yaml.MappingNode):
+            for key_node, value_node in current.value:
+                pending.extend((key_node, value_node))
+        elif isinstance(current, yaml.SequenceNode):
+            pending.extend(current.value)
+        elif isinstance(current, yaml.ScalarNode):
+            loader = yaml.SafeLoader("")
+            try:
+                loader.construct_object(current, deep=True)
+            except (ValueError, TypeError, OverflowError):
+                return f"line {current.start_mark.line + 2}"
+    return "front matter"
+
+
 def read_metadata(text: str) -> MetadataRead:
     """Read front matter without guessing missing values or discarding unknown fields.
 
     The input is decoded UTF-8 text. The body is retained verbatim.
     """
     lines = text.splitlines(keepends=True)
-    if not lines or lines[0].strip() != "---":
+    opening = lines[0].rstrip("\r\n") if lines else ""
+    if not lines or opening != "---":
         return MetadataRead({}, text, (
             Diagnostic("missing_front_matter", "line 1", "Add YAML front matter before the Markdown body."),
-        ))
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+        ), text)
+    end = next((i for i in range(1, len(lines))
+                 if lines[i].rstrip("\r\n") == "---"), None)
     if end is None:
         return MetadataRead({}, text, (
             Diagnostic("unterminated_front_matter", "line 1", "Close front matter with a --- line."),
-        ))
+        ), text)
     source = "".join(lines[1:end])
     body = "".join(lines[end + 1:])
     try:
         for event in yaml.parse(source, Loader=_StrictLoader):
             if isinstance(event, yaml.AliasEvent):
-                return MetadataRead({}, body, (
+                return MetadataRead({}, text, (
                     Diagnostic("yaml_alias", f"line {event.start_mark.line + 2}",
                                "Replace YAML aliases with explicit values."),
-                ))
+                ), text)
         metadata = yaml.load(source, Loader=_StrictLoader)
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         location = f"line {mark.line + 2}" if mark is not None else "front matter"
         problem = getattr(exc, "problem", "") or ""
         code = "duplicate_key" if problem.startswith("duplicate key:") else "invalid_yaml"
-        return MetadataRead({}, body, (
+        return MetadataRead({}, text, (
             Diagnostic(code, location, "Correct the YAML and use unique string keys without merge keys."),
-        ))
+        ), text)
+    except (ValueError, TypeError, OverflowError):
+        return MetadataRead({}, text, (
+            Diagnostic(
+                "invalid_yaml",
+                _constructor_error_location(source),
+                "Preserve this input for review and replace or quote the invalid scalar value.",
+            ),
+        ), text)
+    except Exception:
+        return MetadataRead({}, text, (
+            Diagnostic(
+                "invalid_yaml",
+                _constructor_error_location(source),
+                "Preserve this input for review and correct the YAML constructor error.",
+            ),
+        ), text)
     if not isinstance(metadata, dict):
-        return MetadataRead({}, body, (
+        return MetadataRead({}, text, (
             Diagnostic("front_matter_not_mapping", "front matter", "Use a YAML mapping for front matter."),
-        ))
-    return MetadataRead(metadata, body, ())
+        ), text)
+    return MetadataRead(metadata, body, (), text)
 
 
 def validate_metadata(metadata: dict[str, Any]) -> tuple[Diagnostic, ...]:
