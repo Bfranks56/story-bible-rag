@@ -239,11 +239,12 @@ SHA-256 digests of all scanned Markdown. P1.3 must check this inventory and
 sidecar against a fresh safe discovery, not just validate individual findings;
 an added, removed or changed source or changed sidecar requires a new scan
 before the review state can be trusted. At evidence resolution, automatic
-detections are recomputed read-only with the `--all-candidates` scope and
+detections are recomputed read-only for P1.1-discovered eligible sources and
 compared with persisted findings; missing detections are treated as open.
-This also prevents a legacy-scope scan from hiding stricter detections.
-Existing manual findings and reviewed decisions are retained. Annotation remains
-optional.
+Excluded archives and other ineligible paths are not promoted to current
+owners. Existing findings, including manual findings and reviewed decisions,
+are retained. The separate `--all-candidates` scan remains available for
+strict validation. Annotation remains optional.
 
 An unresolved finding remains applicable to a changed source path even if
 its continuity or snapshot is edited. To review a legitimate scope move,
@@ -251,7 +252,11 @@ explicitly supply the current `--source` ranges for all original paths to
 `resolve`, and record a matching `resolve_finding` ledger decision scoped to
 the target continuity and snapshot. A separate exact grant approval is still
 required. Other reviewed paths may remain in the original scope; all must have
-current digests and explicit scopes.
+current digests and explicit scopes. An `unknown_scope` finding with incomplete
+scope can be re-reviewed after metadata establishes a complete target scope:
+provide current ranges explicitly, preserve known scope fields, and use a
+target-scoped ledger decision. Changed sources whose scope remains unknown
+cannot be released by re-review.
 
 ## Source ownership and the decision ledger
 

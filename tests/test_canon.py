@@ -279,6 +279,88 @@ def test_legacy_approval_does_not_override_open_unknown_scope(tmp_path):
         canon.resolve(tmp_path)
 
 
+@pytest.mark.parametrize("legacy_header", ["", "---\ntitle: Ves\ncontinuity: example.main\n---\n"])
+def test_unknown_scope_can_be_explicitly_reviewed_after_normalization(tmp_path, legacy_header):
+    root = tmp_path / "collection"
+    root.mkdir()
+    path = doc(root)
+    normalized = path.read_text()
+    path.write_text(legacy_header + "# Ves\n## Signal {#signal}\nTwo flashes.\n")
+    story = setup(root, [grant(root, path)])
+    original = next(f for f in json.loads((story / "conflicts.json").read_text())["findings"]
+                    if f["kind"] == "unknown_scope")
+    assert not canon.resolve(root).evidence
+    path.write_text(normalized)
+    new_grant = grant(root, path)
+    setup(root, [new_grant])
+    assert not canon.resolve(root).evidence
+    persisted = next(f for f in json.loads((story / "conflicts.json").read_text())["findings"]
+                     if f["id"] == original["id"])
+    assert persisted["scope"] == original["scope"] and persisted["sources"] == original["sources"]
+    new_source = {k: new_grant[k] for k in ("path", "sha256", "start", "end")}
+    with pytest.raises(ValueError):
+        conflicts.resolve(root, original["id"], "decision.review")
+    conflicts.resolve(root, original["id"], "decision.review", [new_source])
+    assert not canon.resolve(root).evidence
+    entry = decision("resolve_finding", "decision.review", finding_id=original["id"],
+                     reviewed_sources=[new_source])
+    entry["continuity"] = "example.other"
+    replace(story / "ledger.json", lambda d: d["decisions"].append(entry))
+    assert not canon.resolve(root).evidence
+    replace(story / "ledger.json", lambda d: d["decisions"][-1].update(continuity=CONTINUITY))
+    assert len(canon.resolve(root).evidence) == 1
+    replace(story / "ledger.json", lambda d: d["decisions"].pop(0))
+    with pytest.raises(ValueError, match="matching author decision"):
+        canon.resolve(root)
+
+
+def test_changed_unknown_scope_cannot_be_reviewed_without_verified_scope(tmp_path):
+    root = tmp_path / "collection"
+    root.mkdir()
+    path = doc(root)
+    path.write_text("# Ves\n## Signal {#signal}\nTwo flashes.\n")
+    story = setup(root, [grant(root, path)])
+    finding = next(f for f in json.loads((story / "conflicts.json").read_text())["findings"]
+                   if f["kind"] == "unknown_scope")
+    path.write_text(path.read_text().replace("Two flashes.", "Three flashes."))
+    g = grant(root, path)
+    setup(root, [g])
+    source = {k: g[k] for k in ("path", "sha256", "start", "end")}
+    with pytest.raises(ValueError, match="scope"):
+        conflicts.resolve(root, finding["id"], "decision.review", [source])
+    # Even a manually edited review record and a matching ledger entry cannot bypass the gate.
+    def pretend_reviewed(data):
+        item = next(f for f in data["findings"] if f["id"] == finding["id"])
+        item.update(state="reviewed", decision_ref="decision.review", reviewed_sources=[source])
+    replace(story / "conflicts.json", pretend_reviewed)
+    replace(story / "ledger.json", lambda d: d["decisions"].append(
+        decision("resolve_finding", "decision.review", finding_id=finding["id"], reviewed_sources=[source])))
+    assert not canon.resolve(root).evidence
+    persisted = next(f for f in json.loads((story / "conflicts.json").read_text())["findings"]
+                     if f["id"] == finding["id"])
+    with conflicts._workspace(root) as (root_fd, _):
+        documents = conflicts._documents(root, root_fd)
+    decisions = ledger.read_ledger((story / "ledger.json").read_bytes())
+    assert canon._withheld(g, [persisted], decisions, CONTINUITY, SNAPSHOT, documents)
+
+
+def test_partial_unknown_scope_cannot_discard_known_continuity(tmp_path):
+    path = doc(tmp_path)
+    normalized = path.read_text()
+    path.write_text("---\ntitle: Ves\ncontinuity: example.other\n---\n"
+                    "# Ves\n## Signal {#signal}\nTwo flashes.\n")
+    story = setup(tmp_path, [grant(tmp_path, path)])
+    finding = next(f for f in json.loads((story / "conflicts.json").read_text())["findings"]
+                   if f["kind"] == "unknown_scope")
+    path.write_text(normalized)
+    g = grant(tmp_path, path)
+    setup(tmp_path, [g])
+    source = {k: g[k] for k in ("path", "sha256", "start", "end")}
+    with pytest.raises(ValueError, match="scope"):
+        conflicts.resolve(tmp_path, finding["id"], "decision.review", [source])
+    assert not canon.resolve(tmp_path).evidence
+
+
 def test_disputed_fact_key_withholds_other_ranges_without_resolution(tmp_path):
     first = doc(tmp_path, "one.md", body="First signal.\nOther range.\n")
     second = doc(tmp_path, "two.md", body="Different signal.\n")
@@ -329,11 +411,9 @@ def declaration(root, path, owner, key="pilot.ves.signal"):
             "role": "owner"}
 
 
-@pytest.mark.parametrize("legacy_scope", [False, True])
-def test_missing_current_automatic_finding_is_withheld_read_only(tmp_path, legacy_scope):
+def test_missing_current_automatic_finding_is_withheld_read_only(tmp_path):
     first = doc(tmp_path, "one.md", body="First signal.\n")
-    other_name = "archive/two.md" if legacy_scope else "two.md"
-    second = doc(tmp_path, other_name, body="Second signal.\n")
+    second = doc(tmp_path, "two.md", body="Second signal.\n")
     second.write_text(second.read_text().replace("pilot.ves", "pilot.other"))
     third = doc(tmp_path, "three.md", body="Unrelated fact.\n")
     third.write_text(third.read_text().replace("pilot.ves", "pilot.third"))
@@ -342,19 +422,75 @@ def test_missing_current_automatic_finding_is_withheld_read_only(tmp_path, legac
     story = setup(tmp_path, grants)
     write_json(story / "facts.json", {"schema_version": "1", "facts": [
         declaration(tmp_path, first, "pilot.ves"), declaration(tmp_path, second, "pilot.other")]})
-    conflicts.scan(tmp_path, all_candidates=not legacy_scope)
+    conflicts.scan(tmp_path)
     state = json.loads((story / "conflicts.json").read_text())
-    if legacy_scope:
-        assert not any(f["kind"] == "competing_owners" for f in state["findings"])
-    else:
-        assert any(f["kind"] == "competing_owners" for f in state["findings"])
-        state["findings"] = [f for f in state["findings"] if f["kind"] != "competing_owners"]
-        write_json(story / "conflicts.json", state)
+    assert any(f["kind"] == "competing_owners" for f in state["findings"])
+    state["findings"] = [f for f in state["findings"] if f["kind"] != "competing_owners"]
+    write_json(story / "conflicts.json", state)
     before = (story / "conflicts.json").read_bytes()
     result = canon.resolve(tmp_path)
     assert [e.fact_keys for e in result.evidence] == [("pilot.third.fact",)]
     assert result.exclusions["disputed"] == 1
     assert (story / "conflicts.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("excluded", [
+    "archive/old_LOCKED.md", "drafts/old.md", "exercises/old.md", "proposals/old.md",
+])
+def test_excluded_duplicate_is_not_recomputed_as_current(tmp_path, excluded):
+    root = tmp_path / "collection"
+    root.mkdir()
+    current = doc(root, "one.md", body="Current signal.\n")
+    old = doc(root, excluded, body="Old signal.\n")
+    story = setup(root, [grant(root, current)])
+    write_json(story / "facts.json", {"schema_version": "1", "facts": [
+        declaration(root, current, "pilot.ves"), declaration(root, old, "pilot.ves")]})
+    conflicts.scan(root)
+    # Keep the test focused on recomputation; persisted findings are never discarded by the gate.
+    state = json.loads((story / "conflicts.json").read_text())
+    state["findings"] = [f for f in state["findings"]
+                         if not any(s["path"] == f"characters/{excluded}" for s in f["sources"])]
+    write_json(story / "conflicts.json", state)
+    assert len(canon.resolve(root).evidence) == 1
+    with conflicts._workspace(root) as (root_fd, _):
+        _, strict = conflicts._scan(root, root_fd, conflicts._declarations(
+            json.loads((story / "facts.json").read_text())), all_candidates=True)
+    assert any(f["kind"] == "duplicate_document_id" for f in strict)
+
+
+def test_excluded_inventory_changes_require_rescan_and_persisted_disputes_remain(tmp_path):
+    root = tmp_path / "collection"
+    root.mkdir()
+    current = doc(root, "one.md", body="Current signal.\n")
+    old = doc(root, "archive/old_LOCKED.md", body="Old signal.\n")
+    story = setup(root, [grant(root, current)])
+    assert len(canon.resolve(root).evidence) == 1
+    old.write_text(old.read_text() + "Historical note.\n")
+    with pytest.raises(ValueError, match="stale"):
+        canon.resolve(root)
+    conflicts.scan(root)
+    assert len(canon.resolve(root).evidence) == 1
+    g = grant(root, current)
+    source = {k: g[k] for k in ("path", "sha256", "start", "end")}
+    finding = conflicts._finding("prose_contradiction", {"continuity": CONTINUITY, "snapshot": SNAPSHOT},
+                                 [], [source], "Explicit manual dispute", "signal", "manual")
+    replace(story / "conflicts.json", lambda d: d["findings"].append(finding))
+    assert not canon.resolve(root).evidence
+
+
+def test_missing_eligible_declaration_remains_a_detected_dispute(tmp_path):
+    first = doc(tmp_path, "one.md", body="First signal.\n")
+    second = doc(tmp_path, "two.md", body="Second signal.\n")
+    second.write_text(second.read_text().replace("pilot.ves", "pilot.other"))
+    story = setup(tmp_path, [grant(tmp_path, first)])
+    write_json(story / "facts.json", {"schema_version": "1", "facts": [
+        declaration(tmp_path, first, "pilot.ves"), declaration(tmp_path, second, "pilot.other")]})
+    conflicts.scan(tmp_path)
+    second.unlink()
+    conflicts.scan(tmp_path)
+    replace(story / "conflicts.json", lambda d: d.update(findings=[]))
+    result = canon.resolve(tmp_path)
+    assert not result.evidence and result.exclusions["disputed"] == 1
 
 
 def test_recomputed_finding_preserves_verified_decision(tmp_path):

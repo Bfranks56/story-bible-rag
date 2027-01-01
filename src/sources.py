@@ -38,6 +38,16 @@ def _reason(path):
     return None
 
 
+def is_candidate_path(path):
+    """Check P1.1 path eligibility without asserting that the file exists."""
+    if not isinstance(path, str) or "\\" in path:
+        return False
+    parts = path.split("/")
+    return (len(parts) >= 2 and parts[0] in _ROOTS
+            and all(part not in {"", ".", ".."} for part in parts)
+            and not _reason(path) and PurePosixPath(path).suffix.lower() in _MARKDOWN_SUFFIXES)
+
+
 def _validate_root(root):
     """Reject known excluded collection layouts, not unrelated parent names."""
     selected = Path(root).resolve()
@@ -119,11 +129,9 @@ def discover(root):
 def open_candidate(root, path):
     """Open a discovered file without following replaced path components."""
     _validate_root(root)
-    parts = PurePosixPath(path).parts
-    if len(parts) < 2 or parts[0] not in _ROOTS or any(
-        part in {"", ".", ".."} for part in parts
-    ) or _reason(path) or PurePosixPath(path).suffix.lower() not in _MARKDOWN_SUFFIXES:
+    if not is_candidate_path(path):
         raise ValueError("Invalid source candidate")
+    parts = PurePosixPath(path).parts
     directory = os.open(root, _DIRECTORY_FLAGS)
     try:
         for part in parts[:-1]:

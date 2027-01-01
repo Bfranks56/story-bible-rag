@@ -16,6 +16,7 @@ import uuid
 
 from src import bible_audit
 from src.bible_format import read_metadata, validate_metadata
+from src.sources import is_candidate_path
 
 
 _ID = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*\Z")
@@ -346,13 +347,15 @@ def _fact_status(source, parsed, text):
     return overrides.get(current, parsed.metadata["status"])
 
 
-def _scan(root, root_fd, facts, *, all_candidates=False, documents=None):
+def _scan(root, root_fd, facts, *, all_candidates=False, documents=None, eligible_paths=None):
     if documents is None:
         documents = _documents(root, root_fd)
     findings = []
     active = {}
     historical = {}
     for path, (record, parsed, text) in documents.items():
+        if eligible_paths is not None and path not in eligible_paths:
+            continue
         scope = _scope(parsed)
         if not all_candidates and record["classification"] not in {"active_candidates", "supplements", "historical_copies"}:
             continue
@@ -445,7 +448,11 @@ def _scan(root, root_fd, facts, *, all_candidates=False, documents=None):
     references = defaultdict(list)
     for fact in facts:
         source = fact["source"]
-        if not _current(source, documents):
+        current = _current(source, documents)
+        if (eligible_paths is not None and source["path"] not in eligible_paths
+                and (current or not is_candidate_path(source["path"]))):
+            continue
+        if not current:
             findings.append(_finding("stale_declaration",
                                      {"continuity": fact["continuity"], "snapshot": fact["snapshot"]},
                                      [fact["fact_key"]], [source],
@@ -570,11 +577,21 @@ def resolve(root, finding_id, decision_ref, reviewed_sources=None):
         if any(not _current(s, documents) for s in sources):
             raise ValueError("Stale finding requires re-review against current sources")
         scopes = [_scope(documents[s["path"]][1]) for s in sources]
-        if any(scope != item["scope"] for scope in scopes):
+        unknown_changed = (item["kind"] == "unknown_scope"
+                           and set(item["scope"]) < {"continuity", "snapshot"}
+                           and any(not _current(s, documents) for s in item["sources"]))
+        if unknown_changed or any(scope != item["scope"] for scope in scopes):
             unique = {tuple(sorted(scope.items())) for scope in scopes}
-            if (reviewed_sources is None or set(item["scope"]) != {"continuity", "snapshot"}
-                    or any(set(scope) != {"continuity", "snapshot"} for scope in scopes)
-                    or len(unique | {tuple(sorted(item["scope"].items()))}) > 2):
+            complete = {"continuity", "snapshot"}
+            partial_unknown = (
+                item["kind"] == "unknown_scope" and set(item["scope"]) < complete
+                and len(unique) == 1
+                and all(scope.get(k) == v for scope in scopes for k, v in item["scope"].items())
+            )
+            full_scope_move = (set(item["scope"]) == complete
+                               and len(unique | {tuple(sorted(item["scope"].items()))}) <= 2)
+            if (reviewed_sources is None or any(set(scope) != complete for scope in scopes)
+                    or not (partial_unknown or full_scope_move)):
                 raise ValueError("Reviewed source scope does not match")
         if item["state"] == "reviewed":
             item["decision_history"].append(item["decision_ref"])

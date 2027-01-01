@@ -157,6 +157,9 @@ def _withheld(grant, findings, decisions, continuity, snapshot, documents):
         if (finding["state"] != "reviewed" or not resolves(decisions, finding, continuity, snapshot)
                 or not history_valid
                 or any(not conflicts._current(s, documents) for s in reviewed)
+                or (finding["kind"] == "unknown_scope" and len(scope) < 2 and stale
+                    and (any(target_scope[k] != value for k, value in scope.items())
+                         or any(conflicts._scope(documents[s["path"]][1]) != target_scope for s in reviewed)))
                 or any(not (source_in_scope(s, scope) or source_in_scope(s, target_scope)) for s in reviewed)
                 or not any(_contains(s, grant) and source_in_scope(s, target_scope) for s in reviewed)):
             return True
@@ -195,7 +198,8 @@ def resolve(root):
             raise ValueError("Conflict scan is missing or stale")
         if not set(discovery.paths) <= documents.keys():
             raise ValueError("Conflict scan does not cover discovered sources")
-        _, detected = conflicts._scan(root, root_fd, facts, all_candidates=True, documents=documents)
+        _, detected = conflicts._scan(root, root_fd, facts, documents=documents,
+                                      eligible_paths=set(discovery.paths))
         findings = conflicts._merge(findings, detected)
 
         owners = {}
