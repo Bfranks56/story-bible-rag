@@ -131,6 +131,15 @@ def test_symlinked_source_root_is_not_traversed(tmp_path):
     ".story/staging/run/files/nested",
     "staging/run/files",
     "review-copies/batch",
+    "drafts",
+    "drafts/snapshot",
+    "proposals",
+    "scripts",
+    "exercises",
+    ".hidden",
+    "characters/archive/snapshot",
+    "characters/notes/old-copy/snapshot",
+    "world/review/snapshot",
 ])
 def test_excluded_collection_roots_never_reach_legacy_consumers(
     collection, monkeypatch, capsys, relative_root,
@@ -154,9 +163,20 @@ def test_excluded_collection_roots_never_reach_legacy_consumers(
     assert not embedded
 
 
-@pytest.mark.parametrize("parent", ["archive", "staging", "review-copies"])
+@pytest.mark.parametrize("parent", [
+    "archive", "staging", "review-copies", "drafts", "proposals",
+    "scripts", "exercises", ".hidden",
+])
 def test_unrelated_excluded_named_parent_does_not_reject_collection(tmp_path, parent):
     root = tmp_path / parent / "ordinary" / "collection"
+    write(root, "story/pier.md")
+    assert sources.discover(root).paths == ["story/pier.md"]
+    with sources.open_candidate(root, "story/pier.md") as source:
+        assert "synthetic detail" in source.read()
+
+
+def test_non_excluded_nested_collection_root_remains_usable(collection):
+    root = collection / "world" / "active"
     write(root, "story/pier.md")
     assert sources.discover(root).paths == ["story/pier.md"]
     with sources.open_candidate(root, "story/pier.md") as source:
@@ -173,3 +193,17 @@ def test_symlinked_ancestor_cannot_hide_staging_layout(collection, tmp_path):
     with pytest.raises(ValueError, match="staging"):
         with sources.open_candidate(alias / "files", "story/pier.md"):
             pytest.fail("staged candidate opened")
+
+
+@pytest.mark.parametrize("relative_root", ["characters/archive/snapshot", "drafts/snapshot", ".hidden/snapshot"])
+def test_symlinked_ancestor_cannot_hide_excluded_collection_path(collection, tmp_path, relative_root):
+    root = collection / relative_root
+    write(root, "story/pier.md")
+    alias = tmp_path / "alias"
+    alias.symlink_to(root.parent, target_is_directory=True)
+    rebased = alias / root.name
+    with pytest.raises(ValueError, match="Source root"):
+        sources.discover(rebased)
+    with pytest.raises(ValueError, match="Source root"):
+        with sources.open_candidate(rebased, "story/pier.md"):
+            pytest.fail("excluded candidate opened")

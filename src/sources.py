@@ -17,10 +17,6 @@ else:
 _ROOTS = ("characters", "world", "story")
 _EXCLUDED = {"historical_copies", "drafts", "exercises", "scripts"}
 _REVIEW_WORDS = {"proposal", "proposals", "staging", "staged", "review"}
-_EXCLUDED_ROOT_NAMES = {
-    "archive", "archives", "archived", "historical", "history", "superseded",
-    "staging", "staged", "review-copies", "review_copies", "staged-review",
-}
 
 
 @dataclass
@@ -47,14 +43,15 @@ def _validate_root(root):
     selected = Path(root).resolve()
     components = selected.parts
     for index, name in enumerate(components):
-        lowered = name.lower()
-        if lowered == ".story" and index + 1 < len(components) and components[index + 1].lower() == "staging":
+        if (name.lower() == ".story" and index + 1 < len(components)
+                and components[index + 1].lower() == "staging"):
             raise ValueError("Source root is inside a staging area")
-        if lowered not in _EXCLUDED_ROOT_NAMES:
+    if selected.name and _reason(selected.name):
+        raise ValueError("Source root is an excluded collection area")
+    for parent in selected.parents:
+        relative = selected.relative_to(parent).as_posix()
+        if not _reason(relative):
             continue
-        if index == len(components) - 1:
-            raise ValueError("Source root is an excluded collection area")
-        parent = Path(*components[:index])
         for marker in (*_ROOTS, ".story"):
             try:
                 info = os.stat(parent / marker, follow_symlinks=False)
