@@ -386,14 +386,14 @@ def _fact_status(source, parsed, text):
     return overrides.get(current, parsed.metadata["status"])
 
 
-def _scan(root, root_fd, facts):
+def _scan(root, root_fd, facts, *, all_candidates=False):
     documents = _documents(root, root_fd)
     findings = []
     active = {}
     historical = {}
     for path, (record, parsed, text) in documents.items():
         scope = _scope(parsed)
-        if record["classification"] not in {"active_candidates", "supplements", "historical_copies"}:
+        if not all_candidates and record["classification"] not in {"active_candidates", "supplements", "historical_copies"}:
             continue
         if parsed is None or parsed.diagnostics:
             findings.append(_finding("unknown_scope", scope, [], [_location(path, record["sha256"], 1)],
@@ -407,7 +407,7 @@ def _scan(root, root_fd, facts):
                 findings.append(_finding("unknown_scope", scope, [], [_location(path, record["sha256"], 1)],
                                          "Metadata or scope is incomplete or invalid", "unresolved"))
             continue
-        if metadata["status"] in _HISTORICAL or record["classification"] == "historical_copies":
+        if metadata["status"] in _HISTORICAL or (not all_candidates and record["classification"] == "historical_copies"):
             historical[path] = (record, parsed, text)
         elif metadata["status"] in _ACTIVE:
             active[path] = (record, parsed, text)

@@ -1,5 +1,24 @@
 # Black Horizon AI Story Collaborator
 
+## Local bible validation
+
+Validate a private collection locally without changing it:
+
+```sh
+uv run --locked python -m src.bible_validate --root PATH --mode legacy
+uv run --locked python -m src.bible_validate --root PATH --mode strict
+```
+
+Legacy mode inventories format issues and pending editorial decisions without
+failing for those findings. Strict mode checks every Markdown file under the
+selected root, so point it at a complete standardized candidate collection,
+including its parents and links; legacy exceptions are not exemptions in strict
+mode. Both modes return nonzero for unreadable inputs, and strict also returns
+nonzero for format issues or unresolved reviews. The JSON output contains local
+paths and potentially private details; keep it private. The checks do not
+establish canon approval or prove narrative consistency. See
+[the bible format](docs/BIBLE_FORMAT.md) for the contract and conflict review.
+
 An intelligent story development assistant that combines Retrieval-Augmented Generation (RAG) with web research to support creative collaboration on the Black Horizon / Paint It Black series. Evolved from a simple RAG system into a full AI collaborator that maintains canon fidelity while providing research-augmented creative support.
 
 ## Problem Solved

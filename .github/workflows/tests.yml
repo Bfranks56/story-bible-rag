@@ -14,4 +14,5 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
+      - run: uv run --locked python -m pytest tests/test_bible_validate.py -q
       - run: uv run --locked python -m pytest tests -q
