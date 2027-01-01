@@ -2,6 +2,7 @@
 
 import socket
 
+import primp
 import pytest
 
 
@@ -27,6 +28,7 @@ for _method in ("connect", "connect_ex", "send", "sendall", "sendto", "sendmsg")
 _socket_patch.setattr(socket, "create_connection", _blocked)
 for _resolver in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr", "getnameinfo"):
     _socket_patch.setattr(socket, _resolver, _blocked)
+_socket_patch.setattr(primp.Client, "request", _blocked)
 
 
 def pytest_unconfigure():
