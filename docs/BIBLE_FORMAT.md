@@ -236,6 +236,86 @@ sidecar against a fresh safe discovery, not just validate individual findings;
 an added, removed or changed source or changed sidecar requires a new scan
 before the review state can be trusted. Annotation remains optional.
 
+## Lossless review copies
+
+`src.bible_migrate` works on selected files only, never on a whole collection
+implicitly. Create a private JSON reviewer specification under `<root>/.story/`.
+List one or more root-relative source paths and their original-byte SHA-256
+digests. The reviewer supplies missing metadata, heading IDs and any missing
+headings; none are inferred from filenames, prose or folder names. For example:
+
+```json
+{
+  "schema_version": "1",
+  "documents": [{
+    "path": "characters/example.md",
+    "sha256": "<source SHA-256>",
+    "metadata": {
+      "schema_version": "1",
+      "document_id": "character.example",
+      "kind": "character",
+      "continuity": "example.main",
+      "snapshot": "release.1",
+      "version": "2.0",
+      "status": "DRAFT"
+    },
+    "heading_ids": {"8": "identity"},
+    "insert_headings": [
+      {"before_line": 14, "title": "Motivation", "id": "motivation"}
+    ],
+    "accept_unmapped": true
+  }]
+}
+```
+
+Replace the example paths, digest, values and original 1-based line numbers
+with reviewed choices. The source in this example already declares its title.
+`metadata` supplies missing fields; to review a body version or status
+declaration, supply the chosen field in `metadata` even when it already exists,
+and list it in `reviewed_declarations`, e.g. `["version", "status"]`. A value
+that conflicts with an existing front-matter value stays pending; this tool does
+not erase the old declaration. A missing H1 can be inserted with
+`{"before_line": 6, "title": "Example", "level": 1}`. H2 IDs are appended to
+the specified original heading lines. Insert missing H2s at reviewed boundaries,
+in the required order, rather than moving or rewriting existing content.
+Heading-like lines in fenced code or HTML comments are not headings; heading
+instructions inside comments remain pending. A visible heading or declaration
+sharing a line with an HTML comment also remains pending for review. The
+emitted front matter must parse and match all proposed metadata, including
+unknown fields. Flow-style headers that cannot safely accommodate added
+fields, Setext headings and malformed front matter remain pending for manual
+review.
+
+The dry run changes no files. Its JSON contains a specification digest, proposed
+metadata, heading changes, unmapped headings, preamble and unknown fields,
+pending decisions, and a unified diff. This output can contain private text:
+view it locally and keep any saved copy under the private `.story/` directory.
+`accept_unmapped` is an explicit acknowledgment to retain unusual headings,
+preamble and unknown fields; it does not map them into canon. Missing or invalid
+metadata, conflicting declarations, unreviewed body status or version,
+unsupported structures and incomplete heading requirements remain pending.
+Every document in a batch must be ready before staging.
+
+```sh
+uv run --locked python -m src.bible_migrate --root PATH dry-run .story/review.json
+uv run --locked python -m src.bible_migrate --root PATH stage .story/review.json \
+  --run-id review-1 --spec-sha256 SPEC_DIGEST_FROM_DRY_RUN
+```
+
+The second command recomputes the proposal, requires the reviewed specification
+digest and rejects changed source bytes. It creates a fresh
+`.story/staging/<run-id>/files/` tree and never overwrites a run or source.
+`manifest.json` is created only after the entire batch is written and verified;
+a run without it is incomplete and must not be used as a completed migration.
+The manifest records old and new paths, both byte digests, the specification
+digest and a 1-based source-to-staged line mapping, including repeated identical
+lines. All original lines survive in order; the only edits are reviewed metadata
+and heading insertions and reviewed heading-ID suffixes. A failed run may leave
+an incomplete directory; use a new run ID rather than treating it as complete.
+Review the diff and unmapped items before staging. Staging neither transfers
+grants nor changes the ledger or active snapshot; promotion is a separate
+editorial process.
+
 ## Synthetic example
 
 ```markdown
