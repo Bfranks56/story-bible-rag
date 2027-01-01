@@ -278,8 +278,11 @@ not erase the old declaration. A missing H1 can be inserted with
 `{"before_line": 6, "title": "Example", "level": 1}`. H2 IDs are appended to
 the specified original heading lines. Insert missing H2s at reviewed boundaries,
 in the required order, rather than moving or rewriting existing content.
-Heading-like lines in fenced code are not headings. Setext headings and malformed
-front matter remain pending for manual review.
+Heading-like lines in fenced code or HTML comments are not headings; heading
+instructions inside comments remain pending. The emitted front matter must
+parse and match all proposed metadata, including unknown fields. Flow-style
+headers that cannot safely accommodate added fields, Setext headings and
+malformed front matter remain pending for manual review.
 
 The dry run changes no files. Its JSON contains a specification digest, proposed
 metadata, heading changes, unmapped headings, preamble and unknown fields,

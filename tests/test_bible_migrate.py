@@ -291,3 +291,100 @@ def test_unknown_yaml_types_are_preserved_and_preview_is_json_serializable(tmp_p
     manifest = stage(tmp_path, "yaml-types", instructions)
     staged = (tmp_path / ".story/staging/yaml-types" / manifest["documents"][0]["new_path"]).read_text()
     assert "legacy_date: 2020-01-02\n" in staged
+
+
+def test_flow_mapping_with_added_fields_stays_pending_and_cannot_stage(tmp_path):
+    path = fixture(tmp_path)
+    original = path.read_text().replace(
+        "---\ntitle: Étoile\nlegacy_notes: |\n  Preserve me\n---\n",
+        "---\n{title: Étoile, legacy_notes: preserved}\n---\n",
+    )
+    path.write_text(original)
+    instructions = spec(item(tmp_path, path))
+    report = migrate.dry_run(tmp_path, instructions)[0]
+    assert "emitted_front_matter_invalid" in report["pending"]
+    assert report["proposed_metadata"]["legacy_notes"] == "preserved"
+    with pytest.raises(ValueError, match="pending"):
+        stage(tmp_path, "flow", instructions)
+    assert path.read_text() == original
+    assert not (tmp_path / ".story/staging/flow/manifest.json").exists()
+
+
+def test_emitted_metadata_must_match_unknown_fields_and_types(tmp_path, monkeypatch):
+    path = fixture(tmp_path)
+    instructions = spec(item(tmp_path, path))
+    original_reader = migrate.read_metadata
+    count = 0
+
+    def altered_reader(text):
+        nonlocal count
+        count += 1
+        result = original_reader(text)
+        if count % 2 == 0:
+            result.metadata["legacy_notes"] = "different"
+        return result
+
+    monkeypatch.setattr(migrate, "read_metadata", altered_reader)
+    assert "emitted_metadata_mismatch" in migrate.dry_run(tmp_path, instructions)[0]["pending"]
+    with pytest.raises(ValueError, match="pending"):
+        stage(tmp_path, "metadata-mismatch", instructions)
+    assert not (tmp_path / ".story/staging/metadata-mismatch/manifest.json").exists()
+    assert not migrate._same_metadata({"legacy": [True]}, {"legacy": [1]})
+
+
+def test_commented_required_heading_cannot_be_modified_or_complete(tmp_path):
+    path = fixture(tmp_path)
+    path.write_text(path.read_text().replace("## Motivation\n", "<!--\n## Motivation\n-->\n"))
+    original = path.read_bytes()
+    instruction = item(tmp_path, path)
+    line = path.read_text().splitlines().index("## Motivation") + 1
+    result = migrate.dry_run(tmp_path, spec(instruction))[0]
+    assert f"heading_id_inside_comment:{line}" in result["pending"]
+    assert "required_headings_missing_or_out_of_order" in result["pending"]
+    assert "## Motivation {#motivation}" not in result["diff"]
+    del instruction["heading_ids"][str(line)]
+    assert "required_headings_missing_or_out_of_order" in migrate.dry_run(tmp_path, spec(instruction))[0]["pending"]
+    with pytest.raises(ValueError, match="pending"):
+        stage(tmp_path, "commented", spec(instruction))
+    assert path.read_bytes() == original
+    assert not (tmp_path / ".story/staging/commented/manifest.json").exists()
+
+
+def test_insertion_inside_comment_cannot_stage_or_modify_comment(tmp_path):
+    path = fixture(tmp_path)
+    path.write_text(path.read_text().replace(
+        "## Motivation\n", "<!--\n\ncomment text\n-->\n## Motivation\n"
+    ))
+    original = path.read_bytes()
+    instruction = item(tmp_path, path)
+    line = path.read_text().splitlines().index("comment text") + 1
+    instruction["insert_headings"] = [{"before_line": line, "title": "Extra", "id": "extra"}]
+    result = migrate.dry_run(tmp_path, spec(instruction))[0]
+    assert f"heading_insertion_inside_comment:{line}" in result["pending"]
+    assert "## Extra {#extra}" not in result["diff"]
+    with pytest.raises(ValueError, match="pending"):
+        stage(tmp_path, "inside-comment", spec(instruction))
+    assert path.read_bytes() == original
+    assert not (tmp_path / ".story/staging/inside-comment/manifest.json").exists()
+
+
+def test_comment_heading_is_preserved_and_ignored_in_successful_stage(tmp_path):
+    path = fixture(tmp_path, newline="\r\n")
+    original = path.read_bytes().replace(
+        b"## Motivation\r\n",
+        b"<!--\r\n## Fake {#fake}\r\n```\r\n-->\r\n## Motivation\r\n",
+    )
+    path.write_bytes(original)
+    instruction = item(tmp_path, path)
+    fake_line = original.decode().splitlines().index("## Fake {#fake}") + 1
+    del instruction["heading_ids"][str(fake_line)]
+    instructions = spec(instruction)
+    assert not migrate.dry_run(tmp_path, instructions)[0]["pending"]
+    manifest = stage(tmp_path, "comment-safe", instructions)
+    staged = (tmp_path / ".story/staging/comment-safe" / manifest["documents"][0]["new_path"]).read_bytes()
+    assert b"<!--\r\n## Fake {#fake}\r\n```\r\n-->\r\n" in staged
+    for location in manifest["documents"][0]["line_mapping"]:
+        old = original.splitlines()[location["original"] - 1]
+        new = staged.splitlines()[location["staged"] - 1]
+        assert new == old or (old.startswith(b"## ") and new.startswith(old + b" {#"))
+    assert path.read_bytes() == original

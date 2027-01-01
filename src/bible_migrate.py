@@ -55,11 +55,56 @@ def _json_value(value):
     return {"yaml": yaml.safe_dump(value, allow_unicode=True).strip()}
 
 
+def _comment_lines_and_boundaries(lines, start):
+    comments, boundaries = set(), set()
+    fence = None
+    in_comment = False
+    for index in range(start, len(lines)):
+        text = lines[index].rstrip("\r\n")
+        if in_comment:
+            boundaries.add(index)
+        if not in_comment:
+            marker = _FENCE.match(text)
+            if marker:
+                run = marker.group(1)
+                if fence is None:
+                    fence = (run[0], len(run))
+                elif run[0] == fence[0] and len(run) >= fence[1] and not text[marker.end():].strip():
+                    fence = None
+                continue
+            if fence:
+                continue
+        offset = 0
+        while offset < len(text):
+            if in_comment:
+                comments.add(index)
+                end = text.find("-->", offset)
+                if end < 0:
+                    break
+                in_comment = False
+                offset = end + 3
+            else:
+                opening = text.find("<!--", offset)
+                if opening < 0:
+                    break
+                comments.add(index)
+                in_comment = True
+                offset = opening + 4
+        if in_comment:
+            comments.add(index)
+    if in_comment:
+        boundaries.add(len(lines))
+    return comments, boundaries
+
+
 def _headings(lines, start):
     fence = None
     result = []
+    comments, _ = _comment_lines_and_boundaries(lines, start)
     for index in range(start, len(lines)):
         text = lines[index].rstrip("\r\n")
+        if index in comments:
+            continue
         marker = _FENCE.match(text)
         if marker:
             run = marker.group(1)
@@ -76,12 +121,25 @@ def _headings(lines, start):
     return result
 
 
+def _same_metadata(left, right):
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(_same_metadata(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(_same_metadata(a, b) for a, b in zip(left, right))
+    return left == right
+
+
 def _fenced_boundaries(lines, start):
     fenced = set()
     fence = None
+    comments, _ = _comment_lines_and_boundaries(lines, start)
     for index in range(start, len(lines)):
         if fence:
             fenced.add(index)
+        if index in comments:
+            continue
         text = lines[index].rstrip("\r\n")
         marker = _FENCE.match(text)
         if marker:
@@ -150,12 +208,20 @@ def _prepare(item, data):
     for diagnostic in validate_metadata(metadata):
         if diagnostic.code != "unknown_field":
             pending.append(f"{diagnostic.code}:{diagnostic.location}")
-    audit, _, _ = _parse(data, item["path"])
-    if any(h["line"] not in {i + 1 for i, _, _ in _headings(original_lines, header_end)}
+    comment_lines, comment_boundaries = _comment_lines_and_boundaries(original_lines, header_end)
+    audit_text = "".join(
+        ("\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else "\r" if line.endswith("\r") else "")
+        if i in comment_lines else line
+        for i, line in enumerate(original_lines)
+    )
+    audit, _, _ = _parse(audit_text.encode("utf-8"), item["path"])
+    if any(h["line"] - 1 not in comment_lines
+           and h["line"] not in {i + 1 for i, _, _ in _headings(original_lines, header_end)}
            for h in audit["headings"]):
         pending.append("unsupported_heading_requires_review")
     declarations = [d for d in audit["declarations"] if d["source"] == "body"
-                    and d["field"] in ("version", "document_version", "status")]
+                    and d["field"] in ("version", "document_version", "status")
+                    and d["line"] - 1 not in comment_lines]
     for declaration in declarations:
         field = "version" if declaration["field"] == "document_version" else declaration["field"]
         if field not in item.get("reviewed_declarations", []) or field not in item["metadata"]:
@@ -181,6 +247,9 @@ def _prepare(item, data):
         if not isinstance(number, str) or not number.isascii() or not number.isdigit() or str(int(number)) != number:
             raise ValueError("Invalid heading line")
         line = int(number)
+        if line - 1 in comment_lines:
+            pending.append(f"heading_id_inside_comment:{line}")
+            continue
         if line not in heading_by_line or heading_by_line[line][1] != 2 or not isinstance(section_id, str) or not _ID.fullmatch(section_id):
             raise ValueError("Invalid heading ID instruction")
         index, _, title = heading_by_line[line]
@@ -211,6 +280,9 @@ def _prepare(item, data):
             continue
         if line - 1 in fenced:
             pending.append(f"heading_insertion_inside_fence:{line}")
+        if line - 1 in comment_boundaries:
+            pending.append(f"heading_insertion_inside_comment:{line}")
+            continue
         if line > header_end + 1 and original_lines[line - 2].strip() and (
             line > len(original_lines) or not _HEADING.match(original_lines[line - 1].rstrip("\r\n"))
         ):
@@ -231,6 +303,14 @@ def _prepare(item, data):
             mapping.append({"original": index + 1, "staged": len(result_lines)})
     output = "".join(result_lines)
     reread = read_metadata(output)
+    if reread.diagnostics:
+        pending.append("emitted_front_matter_invalid")
+    elif not _same_metadata(reread.metadata, metadata):
+        pending.append("emitted_metadata_mismatch")
+    else:
+        for diagnostic in validate_metadata(reread.metadata):
+            if diagnostic.code != "unknown_field":
+                pending.append(f"emitted_{diagnostic.code}:{diagnostic.location}")
     out_lines = output.splitlines(keepends=True)
     out_start = len(out_lines) - len(reread.body.splitlines(keepends=True))
     out_headings = _headings(out_lines, out_start)
