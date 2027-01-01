@@ -122,3 +122,54 @@ def test_symlinked_source_root_is_not_traversed(tmp_path):
     result = sources.discover(root)
     assert result.paths == []
     assert result.exclusions == {"symlink": 1}
+
+
+@pytest.mark.parametrize("relative_root", [
+    "archive",
+    "archive/snapshot",
+    ".story/staging/run/files",
+    ".story/staging/run/files/nested",
+    "staging/run/files",
+    "review-copies/batch",
+])
+def test_excluded_collection_roots_never_reach_legacy_consumers(
+    collection, monkeypatch, capsys, relative_root,
+):
+    root = collection / relative_root
+    write(root, "story/pier.md")
+    parsed, embedded = [], []
+    monkeypatch.setattr(ingest, "parse_markdown_file", lambda *args, **kwargs: parsed.append(args))
+    monkeypatch.setattr(ingest, "get_embeddings_batch", lambda *args, **kwargs: embedded.append(args))
+
+    with pytest.raises(ValueError, match="Source root"):
+        sources.discover(root)
+    with pytest.raises(ValueError, match="Source root"):
+        with sources.open_candidate(root, "story/pier.md"):
+            pytest.fail("excluded candidate opened")
+    with pytest.raises(ValueError, match="Source root"):
+        ingest.parse_all_bible_files(root)
+    assert ingest.main(["--root", str(root)]) == 1
+    assert "Source discovery failed: Source root" in capsys.readouterr().err
+    assert not parsed
+    assert not embedded
+
+
+@pytest.mark.parametrize("parent", ["archive", "staging", "review-copies"])
+def test_unrelated_excluded_named_parent_does_not_reject_collection(tmp_path, parent):
+    root = tmp_path / parent / "ordinary" / "collection"
+    write(root, "story/pier.md")
+    assert sources.discover(root).paths == ["story/pier.md"]
+    with sources.open_candidate(root, "story/pier.md") as source:
+        assert "synthetic detail" in source.read()
+
+
+def test_symlinked_ancestor_cannot_hide_staging_layout(collection, tmp_path):
+    staged = collection / ".story/staging/run/files"
+    write(staged, "story/pier.md")
+    alias = tmp_path / "alias"
+    alias.symlink_to(collection / ".story/staging/run", target_is_directory=True)
+    with pytest.raises(ValueError, match="staging"):
+        sources.discover(alias / "files")
+    with pytest.raises(ValueError, match="staging"):
+        with sources.open_candidate(alias / "files", "story/pier.md"):
+            pytest.fail("staged candidate opened")

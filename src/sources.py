@@ -4,7 +4,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 import os
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 import stat
 
@@ -17,6 +17,10 @@ else:
 _ROOTS = ("characters", "world", "story")
 _EXCLUDED = {"historical_copies", "drafts", "exercises", "scripts"}
 _REVIEW_WORDS = {"proposal", "proposals", "staging", "staged", "review"}
+_EXCLUDED_ROOT_NAMES = {
+    "archive", "archives", "archived", "historical", "history", "superseded",
+    "staging", "staged", "review-copies", "review_copies", "staged-review",
+}
 
 
 @dataclass
@@ -38,12 +42,36 @@ def _reason(path):
     return None
 
 
+def _validate_root(root):
+    """Reject known excluded collection layouts, not unrelated parent names."""
+    selected = Path(root).resolve()
+    components = selected.parts
+    for index, name in enumerate(components):
+        lowered = name.lower()
+        if lowered == ".story" and index + 1 < len(components) and components[index + 1].lower() == "staging":
+            raise ValueError("Source root is inside a staging area")
+        if lowered not in _EXCLUDED_ROOT_NAMES:
+            continue
+        if index == len(components) - 1:
+            raise ValueError("Source root is an excluded collection area")
+        parent = Path(*components[:index])
+        for marker in (*_ROOTS, ".story"):
+            try:
+                info = os.stat(parent / marker, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                raise ValueError("Source root is inside an excluded collection area")
+
+
 def discover(root):
     """Return sorted relative candidates and counts of excluded entries.
 
     Counts are entries, not files: excluded directories are pruned and counted once.
-    A missing or unreadable root raises OSError; an empty root returns no paths.
+    A missing or unreadable root raises OSError; an excluded root raises
+    ValueError; an empty root returns no paths.
     """
+    _validate_root(root)
     root_fd = os.open(root, _DIRECTORY_FLAGS)
     paths, counts = [], Counter()
 
@@ -93,6 +121,7 @@ def discover(root):
 @contextmanager
 def open_candidate(root, path):
     """Open a discovered file without following replaced path components."""
+    _validate_root(root)
     parts = PurePosixPath(path).parts
     if len(parts) < 2 or parts[0] not in _ROOTS or any(
         part in {"", ".", ".."} for part in parts

@@ -192,7 +192,7 @@ def main(argv=None):
     print("Legacy ingestion: candidates are not approved canon.")
     try:
         result = discover(args.root)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         print(f"Source discovery failed: {exc}", file=sys.stderr)
         return 1
     print(f"Found {len(result.paths)} candidate files; exclusions: {result.exclusions}")

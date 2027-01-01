@@ -236,6 +236,8 @@ staged review paths and symlinks. It then generates embeddings and writes
 `data/story_bible.index` + `data/metadata.pkl`. Pass `--root PATH` to select
 another source collection. **Candidates are not approved canon:** this is not
 approved indexing and does not check the source map or section status.
+Explicit archive and staging roots are rejected. Nested archive and review roots
+are recognized from a collection's source directories or `.story` control directory.
 **Cost:** ~$0.01–0.02 for a full ingest at current bible size.  
 **Warning:** An existing index and its metadata may contain historical story data,
 including archived content from older ingestion runs. Do not assume an existing
