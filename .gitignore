@@ -174,8 +174,14 @@ bible_content/
 # Project planning docs (internal)
 instructions/
 
-# Runtime conversation threads (local session data, not source code)
-data/threads/
+# Local derived content and workspace state
+/data/*
+!/data/.gitkeep
+/private-evals/
+/.story/
+/.idea/
+/.vscode/
+/*.code-workspace
 
 # PyCharm
 #  JetBrains specific template is maintained in a separate JetBrains.gitignore that can

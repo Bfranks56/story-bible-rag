@@ -210,7 +210,12 @@ python src/ingest.py
 ```
 Parses all markdown in `bible_content/` (excluding `drafts/`), generates embeddings, and writes `data/story_bible.index` + `data/metadata.pkl`.  
 **Cost:** ~$0.01–0.02 for a full ingest at current bible size.  
-**Skip** if `data/story_bible.index` already exists and no bible content has changed.
+**Warning:** An existing index and its metadata may contain historical story data,
+including archived content: the current ingestion script excludes drafts but not
+archives. Do not assume an existing index reflects only current canon. Derived
+files in `data/` and local evaluations in `private-evals/` are kept local.
+Removing previously tracked copies from the current Git index does not remove
+them from earlier commits; history cleanup is a separate owner decision.
 
 **7. Start the chat interface**
 ```bash
