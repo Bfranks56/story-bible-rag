@@ -24,7 +24,7 @@ def collection(tmp_path):
 def hashes(root):
     return {
         str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in root.rglob("*.md") if not path.is_symlink()
+        for path in root.rglob("*.md") if not path.is_symlink() and path.is_file()
     }
 
 
@@ -96,6 +96,77 @@ def test_links_declarations_and_yaml_diagnostics(collection):
         ("#missing", "missing_anchor"), ("nope", "missing_reference_definition"),
         ("../../outside.md", "outside_root"),
     ]
+
+
+def test_malformed_links_do_not_abort_inventory(tmp_path):
+    (tmp_path / "a.md").write_text(
+        "# A\n[broken](https://[broken) [missing](missing.md)\n"
+        "[reference][bad]\n[bad]: https://[broken\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "b.md").write_text("# B\n", encoding="utf-8")
+    before = hashes(tmp_path)
+    result = bible_audit.scan(tmp_path)
+    assert result == bible_audit.scan(tmp_path)
+    assert hashes(tmp_path) == before
+    assert result["markdown_files"] == 2
+    assert {doc["path"]: doc["sha256"] for doc in result["documents"]} == before
+    assert result["documents"][0]["unresolved_links"] == [
+        {"line": 2, "target": "https://[broken", "reason": "malformed_link"},
+        {"line": 2, "target": "missing.md", "reason": "missing_target"},
+        {"line": 3, "target": "https://[broken", "reason": "malformed_link"},
+    ]
+
+
+def test_uninspectable_markdown_candidate_is_counted(tmp_path, monkeypatch, capsys):
+    (tmp_path / "a.md").write_text("# A\n[blocked](b.md)\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("# B\n", encoding="utf-8")
+    before = hashes(tmp_path)
+    actual_stat = bible_audit.os.stat
+
+    def guarded_stat(path, *args, **kwargs):
+        if path == "b.md" and kwargs.get("dir_fd") is not None:
+            raise PermissionError(13, "Permission denied")
+        return actual_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(bible_audit.os, "stat", guarded_stat)
+    result = bible_audit.scan(tmp_path)
+    assert result == bible_audit.scan(tmp_path)
+    assert hashes(tmp_path) == before
+    assert result["markdown_files"] == 2
+    assert result["unverified_markdown_candidates"] == 1
+    assert len(result["documents"]) + result["unverified_markdown_candidates"] == 2
+    assert result["inaccessible"] == [{"path": "b.md", "operation": "inspect", "error": "Permission denied"}]
+    assert result["documents"][0]["unresolved_links"] == [
+        {"line": 2, "target": "b.md", "reason": "inaccessible_target"}
+    ]
+    assert bible_audit.main(["--root", str(tmp_path)]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["markdown_files"] == 2
+    assert summary["unverified_markdown_candidates"] == 1
+    assert summary["inaccessible_paths"] == 1
+
+
+def test_inaccessible_directory_is_not_counted_as_markdown_file(tmp_path, monkeypatch):
+    (tmp_path / "a.md").write_text("# A\n", encoding="utf-8")
+    blocked = tmp_path / "blocked.md"
+    blocked.mkdir()
+    (blocked / "hidden.md").write_text("# Hidden\n", encoding="utf-8")
+    before = hashes(tmp_path)
+    actual_open = bible_audit.os.open
+
+    def guarded_open(path, flags, *args, **kwargs):
+        if path == "blocked.md":
+            raise PermissionError(13, "Permission denied")
+        return actual_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(bible_audit.os, "open", guarded_open)
+    result = bible_audit.scan(tmp_path)
+    assert result == bible_audit.scan(tmp_path)
+    assert hashes(tmp_path) == before
+    assert result["markdown_files"] == 1
+    assert result["unverified_markdown_candidates"] == 0
+    assert result["inaccessible"] == [{"path": "blocked.md", "operation": "inspect", "error": "Permission denied"}]
 
 
 def test_cli_read_only_private_report_and_collision(collection, capsys):
