@@ -50,7 +50,7 @@ This AI collaborator provides persistent, searchable memory of version-locked st
 - `_call_openai_chat` returns `(content, tokens)` tuple; `tokens` is wired from `response.usage.total_tokens` into every `_make_turn` call
 - `search.py` stub replaced with `NotImplementedError` pointing to `chat.py`; ready for Phase 4 migration
 - FAISS index cached at module level (`_INDEX`/`_METADATA`): one disk read per process instead of one per query
-- Removed unused `pandas` dependency from `requirements.txt`
+- Removed unused `pandas` dependency
 
 **Thread Persistence** ✅ Complete *(June 2026)*
 - Conversations saved to `data/threads/<id>.json`
@@ -155,15 +155,14 @@ data/
 - **File Processing**: python-frontmatter (v1.0.0) for markdown parsing
 - **Environment**: python-dotenv (v1.0.0) for configuration management
 - **HTTP**: httpx (v0.27.0) for async web requests
-- **Data**: numpy (v1.26.0+), pandas (v2.1.0+) for data handling
-- **Optional**: Streamlit (v1.28.0+) for future web interface
+- **Data**: numpy (v1.26.0+) for data handling
 
 ## Installation & Usage
 
 ### Prerequisites
-- Python 3.10+
-- An OpenAI API key with access to `gpt-4o-mini` and `text-embedding-3-small`
-- No other accounts required — web search uses DuckDuckGo (no key needed)
+- Python 3.11 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- An OpenAI API key with access to `gpt-4o-mini` and `text-embedding-3-small` only for live operations
+- No credentials, private story files, or network access are needed to run tests after installation
 
 ### Setup
 
@@ -173,17 +172,21 @@ git clone <repository-url>
 cd story-bible-rag
 ```
 
-**2. Create and activate a virtual environment**
+**2. Install the locked dependencies**
 ```bash
-python3 -m venv venv
-source venv/bin/activate   # macOS / Linux
-# venv\Scripts\activate    # Windows
+uv sync --locked
 ```
+The project metadata in `pyproject.toml` is the dependency source and `uv.lock`
+records resolved versions. The default development group includes pytest.
 
-**3. Install dependencies**
+**3. Run the offline test suite**
 ```bash
-pip install -r requirements.txt
+uv run --locked python -m pytest tests -q
 ```
+CI runs the same sync and test commands on Python 3.11. The test-only socket
+guard blocks ordinary Python socket connections and name lookups in the pytest
+process; it is not an OS-level sandbox and does not guard subprocesses. Tests use
+synthetic inputs and do not require private directories.
 
 **4. Create a `.env` file in the project root** *(only needed to run the agent)*
 ```bash
@@ -206,7 +209,7 @@ Drafts and archive folders are managed automatically — don't add content there
 
 **6. Build the FAISS index** (run from project root, not from `src/`)
 ```bash
-python src/ingest.py
+uv run --locked python src/ingest.py
 ```
 Parses all markdown in `bible_content/` (excluding `drafts/`), generates embeddings, and writes `data/story_bible.index` + `data/metadata.pkl`.  
 **Cost:** ~$0.01–0.02 for a full ingest at current bible size.  
@@ -219,15 +222,11 @@ them from earlier commits; history cleanup is a separate owner decision.
 
 **7. Start the chat interface**
 ```bash
-python src/chat.py
+uv run --locked python src/chat.py
 ```
 A thread ID is printed at startup. Save it to resume the same conversation in a future session. Type `quit` to exit.
 
-**8. Run the test suite**
-```bash
-python -m pytest tests/ -v
-```
-The tests do not require an OpenAI API key. Configuration is loaded when an
+Configuration is loaded when an
 OpenAI operation is first attempted; without a key, that operation reports an error.
 
 ### Re-ingest (when to run `ingest.py` again)
