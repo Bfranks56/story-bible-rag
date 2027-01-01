@@ -36,6 +36,19 @@ class MetadataRead:
 
 
 class _StrictLoader(yaml.SafeLoader):
+    def construct_object(self, node, deep=False):
+        try:
+            return super().construct_object(node, deep=deep)
+        except yaml.YAMLError:
+            raise
+        except Exception as exc:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a YAML node",
+                node.start_mark,
+                f"{type(exc).__name__}: {exc}",
+                node.start_mark,
+            ) from exc
+
     def construct_mapping(self, node, deep=False):
         if not isinstance(node, yaml.MappingNode):
             raise yaml.constructor.ConstructorError(None, None, "expected a mapping", node.start_mark)
@@ -52,29 +65,18 @@ class _StrictLoader(yaml.SafeLoader):
         return mapping
 
 
-def _constructor_error_location(source: str) -> str:
-    """Locate a scalar that SafeLoader cannot construct."""
+def _safe_exception_location(exc: BaseException) -> str:
+    """Return a diagnostic location without allowing recovery itself to fail."""
     try:
-        node = yaml.compose(source, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
-        return "front matter"
-    if node is None:
-        return "front matter"
-
-    pending = [node]
-    while pending:
-        current = pending.pop()
-        if isinstance(current, yaml.MappingNode):
-            for key_node, value_node in current.value:
-                pending.extend((key_node, value_node))
-        elif isinstance(current, yaml.SequenceNode):
-            pending.extend(current.value)
-        elif isinstance(current, yaml.ScalarNode):
-            loader = yaml.SafeLoader("")
-            try:
-                loader.construct_object(current, deep=True)
-            except (ValueError, TypeError, OverflowError):
-                return f"line {current.start_mark.line + 2}"
+        mark = getattr(exc, "problem_mark", None)
+        if mark is None:
+            mark = getattr(exc, "context_mark", None)
+        if mark is not None:
+            line = getattr(mark, "line", None)
+            if isinstance(line, int) and line >= 0:
+                return f"line {line + 2}"
+    except Exception:
+        pass
     return "front matter"
 
 
@@ -106,26 +108,17 @@ def read_metadata(text: str) -> MetadataRead:
                 ), text)
         metadata = yaml.load(source, Loader=_StrictLoader)
     except yaml.YAMLError as exc:
-        mark = getattr(exc, "problem_mark", None)
-        location = f"line {mark.line + 2}" if mark is not None else "front matter"
+        location = _safe_exception_location(exc)
         problem = getattr(exc, "problem", "") or ""
         code = "duplicate_key" if problem.startswith("duplicate key:") else "invalid_yaml"
         return MetadataRead({}, text, (
             Diagnostic(code, location, "Correct the YAML and use unique string keys without merge keys."),
         ), text)
-    except (ValueError, TypeError, OverflowError):
+    except Exception as exc:
         return MetadataRead({}, text, (
             Diagnostic(
                 "invalid_yaml",
-                _constructor_error_location(source),
-                "Preserve this input for review and replace or quote the invalid scalar value.",
-            ),
-        ), text)
-    except Exception:
-        return MetadataRead({}, text, (
-            Diagnostic(
-                "invalid_yaml",
-                _constructor_error_location(source),
+                _safe_exception_location(exc),
                 "Preserve this input for review and correct the YAML constructor error.",
             ),
         ), text)

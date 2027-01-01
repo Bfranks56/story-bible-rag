@@ -110,6 +110,9 @@ def test_missing_or_unclosed_front_matter_preserves_original_body():
 @pytest.mark.parametrize(
     "text",
     [
+        "---\ntitle: A\nlegacy: !!bool invalid\n---\n# A\n",
+        "---\ntitle: A\nlegacy: !!timestamp invalid\n---\n# A\n",
+        "---\ntitle: A\nlegacy: !!int \"\"\n---\n# A\n",
         "---\ntitle: A\nlegacy_date: 2026-02-30\n---\n# A\n",
         "---\ntitle: A\nlegacy: !!int invalid\n---\n# A\n",
     ],
