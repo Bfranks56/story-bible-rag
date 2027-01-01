@@ -251,7 +251,11 @@ def _unresolved(path, body, files, anchors, unreadable):
             if label in definitions:
                 links.append((number, definitions[label]))
     for number, target in links:
-        parsed = urlsplit(target)
+        try:
+            parsed = urlsplit(target)
+        except ValueError:
+            yield {"line": number, "target": target, "reason": "malformed_link"}
+            continue
         if parsed.scheme or parsed.netloc:
             continue
         raw_path = unquote(parsed.path)
@@ -275,8 +279,10 @@ def scan(root):
     """Return deterministic inventory records without changing the collection."""
     root_fd = os.open(root, _DIRECTORY_FLAGS)
     records, bodies, anchors, inaccessible, skipped, files = [], {}, {}, [], [], set()
+    unverified_markdown_candidates = 0
 
     def walk(directory_fd, prefix):
+        nonlocal unverified_markdown_candidates
         try:
             with os.scandir(directory_fd) as entries:
                 names = sorted(entry.name for entry in entries)
@@ -289,6 +295,12 @@ def scan(root):
                 continue
             try:
                 info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError as exc:
+                inaccessible.append({"path": path, "operation": "inspect", "error": exc.strerror or str(exc)})
+                if PurePosixPath(name).suffix.lower() in _MARKDOWN_SUFFIXES:
+                    unverified_markdown_candidates += 1
+                continue
+            try:
                 if stat.S_ISLNK(info.st_mode):
                     skipped.append({"path": path, "reason": "symlink"})
                 elif stat.S_ISDIR(info.st_mode):
@@ -332,7 +344,8 @@ def scan(root):
         "markdown_files": len(records) + sum(
             item["operation"] == "read" and PurePosixPath(item["path"]).suffix.lower() in _MARKDOWN_SUFFIXES
             for item in inaccessible
-        ),
+        ) + unverified_markdown_candidates,
+        "unverified_markdown_candidates": unverified_markdown_candidates,
         "classifications": {category: counts[category] for category in _CATEGORIES},
         "documents": records,
         "inaccessible": sorted(inaccessible, key=lambda item: (item["path"], item["operation"])),
@@ -379,6 +392,7 @@ def main(argv=None):
         return 1
     summary = {
         "markdown_files": result["markdown_files"],
+        "unverified_markdown_candidates": result["unverified_markdown_candidates"],
         "classifications": result["classifications"],
         "inaccessible_paths": len(result["inaccessible"]),
         "skipped_paths": len(result["skipped"]),
