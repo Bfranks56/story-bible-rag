@@ -79,6 +79,48 @@ def test_headerless_note_and_prose_status_not_inferred():
     assert_ranges(data, doc)
 
 
+def test_bom_front_matter_recognizes_metadata_and_preserves_ranges():
+    data = (
+        b"\xef\xbb\xbf---\r\ntitle: Ves\r\nstatus: LOCKED\r\n"
+        b"continuity: example.main\r\n---\r\n# Ves\r\n## Signal\r\n"
+        b"Two flashes.\r\n"
+    )
+    doc = parse_sections("characters/ves.md", data)
+    assert doc.metadata == {"title": "Ves", "status": "LOCKED", "continuity": "example.main"}
+    assert not doc.diagnostics
+    assert [(s.headings, s.start_line, s.end_line, s.body) for s in doc.sections] == [
+        (("Ves", "Signal"), 8, 8, "Two flashes.\r\n"),
+    ]
+    assert_ranges(data, doc)
+
+
+def test_bom_headerless_heading_and_preamble_preserve_original_slices():
+    data = b"\xef\xbb\xbf# Ves\n## Signal\nTwo flashes.\n"
+    doc = parse_sections("characters/ves.md", data)
+    assert doc.metadata == {}
+    assert [d.code for d in doc.diagnostics] == ["missing_front_matter"]
+    assert [(s.headings, s.start_line, s.end_line, s.body) for s in doc.sections] == [
+        (("Ves", "Signal"), 3, 3, "Two flashes.\n"),
+    ]
+    assert_ranges(data, doc)
+
+    data = b"\xef\xbb\xbfPreamble.\n# Ves\nBody.\n"
+    doc = parse_sections("characters/ves.md", data)
+    assert [(s.headings, s.start_line, s.end_line, s.body) for s in doc.sections] == [
+        ((), 1, 1, "\ufeffPreamble.\n"),
+        (("Ves",), 3, 3, "Body.\n"),
+    ]
+    assert_ranges(data, doc)
+
+
+def test_bom_malformed_metadata_keeps_original_document():
+    data = b"\xef\xbb\xbf---\ntitle: [bad\n---\n# Heading\nBody\n"
+    doc = parse_sections("story/broken.md", data)
+    assert [d.code for d in doc.diagnostics] == ["invalid_yaml"]
+    assert [(s.start_line, s.end_line, s.body) for s in doc.sections] == [(1, 5, data.decode())]
+    assert_ranges(data, doc)
+
+
 @pytest.mark.parametrize("data,code", [
     (b"---\ntitle: [bad\n---\n# Heading\nBody\n", "invalid_yaml"),
     (b"---\ntitle: one\ntitle: two\n---\nBody\n", "duplicate_key"),

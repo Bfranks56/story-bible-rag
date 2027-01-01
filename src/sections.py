@@ -29,7 +29,8 @@ class ParsedDocument:
 def parse_sections(path: str, data: bytes) -> ParsedDocument:
     """Parse original UTF-8 bytes for a root-relative POSIX path.
 
-    Section ranges contain body lines only, not the heading itself. Preamble
+    An initial UTF-8 BOM is ignored for interpretation but retained in source
+    slices. Section ranges contain body lines only, not the heading itself. Preamble
     has empty ancestry; sections without non-whitespace body are omitted.
     A document with malformed front matter is kept whole for review, with
     diagnostics, rather than interpreting any of its lines as headings.
@@ -40,12 +41,14 @@ def parse_sections(path: str, data: bytes) -> ParsedDocument:
         raise ValueError("Expected a root-relative POSIX path")
 
     text = data.decode("utf-8")
-    parsed = read_metadata(text)
     lines = text.splitlines(keepends=True)
-    start = len(lines) - len(parsed.body.splitlines(keepends=True))
+    interpreted = text.removeprefix("\ufeff")
+    parsed = read_metadata(interpreted)
+    interpreted_lines = interpreted.splitlines(keepends=True)
+    start = len(interpreted_lines) - len(parsed.body.splitlines(keepends=True))
     digest = hashlib.sha256(data).hexdigest()
     malformed = any(d.code != "missing_front_matter" for d in parsed.diagnostics)
-    headings = [] if malformed else _headings(lines, start)
+    headings = [] if malformed else _headings(interpreted_lines, start)
     sections = []
     ancestry = []
     body_start = start
