@@ -206,14 +206,14 @@ reopens the finding and retains the prior decision reference. Re-review the
 current sources and pass one `--source PATH SHA256 START END` for each original
 path to `resolve`; the original locations remain in the record. A stale
 declaration also remains visible until reviewed. Finding IDs are stable for
-unchanged kind, scope, keys, source ranges/digests, reason and relevant
+unchanged kind, scope, keys, source ranges/digests, reason, topic and relevant
 declaration basis; rescans retain
 both manual and automatic findings rather than interpreting disappearance as
 resolution.
-Broken-reference IDs include the declared target. Findings saved by an earlier
-scan without target-specific IDs remain in the record; a rescan may add new,
-independently reviewable findings for those targets rather than transferring a
-previous decision automatically. Explicit fact references lacking an active
+Older topic-independent IDs remain valid and their records and decisions are
+preserved. A rescan or manual re-entry creates topic-specific findings for
+review without transferring an earlier decision; both records may be visible.
+Explicit fact references lacking an active
 owner in the same continuity and snapshot are review findings; historical or
 out-of-scope owners do not satisfy them.
 

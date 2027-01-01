@@ -109,8 +109,10 @@ def _declarations(data):
     return data["facts"]
 
 
-def _finding_id(kind, scope, keys, sources, reason, basis):
+def _finding_id(kind, scope, keys, sources, reason, basis, topic=None):
     identity = [kind, scope, sorted(keys), sources, reason, basis]
+    if topic is not None:
+        identity.append(topic)
     return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -127,7 +129,7 @@ def _finding(kind, scope, keys, sources, reason, topic, origin="automatic", basi
         "reason": reason, "topic": topic, "origin": origin, "basis": basis,
         "state": "open", "decision_ref": None, "reviewed_sources": None, "decision_history": [],
     }
-    result["id"] = _finding_id(kind, scope, keys, sources, reason, basis)
+    result["id"] = _finding_id(kind, scope, keys, sources, reason, basis, topic)
     return result
 
 
@@ -187,8 +189,9 @@ def _validate_findings(data):
                 _source(source)
             if sorted(s["path"] for s in reviewed) != sorted(s["path"] for s in item["sources"]):
                 raise ValueError("Reviewed sources must identify the original paths")
-        if item["id"] != _finding_id(item["kind"], item["scope"], item["fact_keys"], item["sources"],
-                                     item["reason"], item["basis"]):
+        identity = (item["kind"], item["scope"], item["fact_keys"], item["sources"],
+                    item["reason"], item["basis"])
+        if item["id"] not in {_finding_id(*identity), _finding_id(*identity, item["topic"])}:
             raise ValueError("Finding identity does not match its contents")
     return data["findings"]
 

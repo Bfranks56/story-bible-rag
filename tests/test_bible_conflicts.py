@@ -48,6 +48,12 @@ def kinds(result):
     return [f["kind"] for f in result["findings"]]
 
 
+def legacy_id(item):
+    identity = [item["kind"], item["scope"], sorted(item["fact_keys"]),
+                item["sources"], item["reason"], item["basis"]]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def test_scoped_owners_values_history_and_reference(tmp_path):
     first = document(tmp_path, "one.md", "pilot.one", "Two short flashes mean extraction.")
     second = document(tmp_path, "two.md", "pilot.two", "Three long flashes mean extraction.")
@@ -279,6 +285,7 @@ def test_existing_broken_reference_remains_open_after_identity_change(tmp_path):
     original = next(item for item in initial["findings"] if item["kind"] == "broken_reference")
     legacy = conflicts._finding(original["kind"], original["scope"], original["fact_keys"],
                                 original["sources"], original["reason"], original["topic"])
+    legacy["id"] = legacy_id(legacy)
     state_path = tmp_path / ".story/conflicts.json"
     state = json.loads(state_path.read_text())
     state["findings"] = [legacy]
@@ -287,6 +294,104 @@ def test_existing_broken_reference_remains_open_after_identity_change(tmp_path):
     found = [item for item in result["findings"] if item["kind"] == "broken_reference"]
     assert {item["id"] for item in found} == {legacy["id"], original["id"]}
     assert all(item["state"] == "open" for item in found)
+
+
+def test_distinct_ambiguous_alias_topics_have_independent_review_states(tmp_path):
+    document(tmp_path, "one.md", "pilot.one", "First.",
+             extra="aliases:\n  - id: alias.red-one\n    name: Red\n  - id: alias.blue-one\n    name: Blue\n")
+    document(tmp_path, "two.md", "pilot.two", "Second.",
+             extra="aliases:\n  - id: alias.red-two\n    name: Red\n  - id: alias.blue-two\n    name: Blue\n")
+    result = conflicts.scan(tmp_path)
+    findings = {item["topic"]: item for item in result["findings"] if item["kind"] == "ambiguous_alias"}
+    assert set(findings) == {"name:red", "name:blue"}
+    assert findings["name:red"]["id"] != findings["name:blue"]["id"]
+    conflicts.resolve(tmp_path, findings["name:red"]["id"], "decision.red")
+    result = conflicts.scan(tmp_path)
+    assert conflicts.scan(tmp_path) == result
+    findings = {item["topic"]: item for item in result["findings"] if item["kind"] == "ambiguous_alias"}
+    assert findings["name:red"]["state"] == "reviewed"
+    assert findings["name:blue"]["state"] == "open"
+    conflicts.review_sheet(tmp_path, "aliases.html")
+    sheet = (tmp_path / ".story/reports/aliases.html").read_text()
+    assert "name:red" in sheet and "name:blue" in sheet
+
+
+def test_manual_topics_and_legacy_decisions_remain_independent(tmp_path):
+    first = document(tmp_path, "one.md", "pilot.one", "First.")
+    second = document(tmp_path, "two.md", "pilot.two", "Second.")
+    locations = [source(tmp_path, first), source(tmp_path, second)]
+    scope = {"continuity": "example.main", "snapshot": "release.1"}
+    signal_id = conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "signal")
+    conflicts.resolve(tmp_path, signal_id, "decision.signal")
+    state_path = tmp_path / ".story/conflicts.json"
+    state = json.loads(state_path.read_text())
+    old = state["findings"][0]
+    old["id"] = legacy_id(old)
+    state_path.write_text(json.dumps(state))
+    new_signal_id = conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "signal")
+    rank_id = conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "rank")
+    assert len({old["id"], new_signal_id, rank_id}) == 3
+    assert conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "rank") == rank_id
+    assert conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "signal") == new_signal_id
+    result = conflicts.scan(tmp_path)
+    assert conflicts.scan(tmp_path) == result
+    findings = {item["id"]: item for item in result["findings"]}
+    assert findings[old["id"]]["state"] == "reviewed"
+    assert findings[old["id"]]["decision_ref"] == "decision.signal"
+    assert findings[new_signal_id]["state"] == "open"
+    assert findings[rank_id]["state"] == "open"
+    conflicts.resolve(tmp_path, rank_id, "decision.rank")
+    findings = {item["id"]: item for item in conflicts.scan(tmp_path)["findings"]}
+    assert findings[new_signal_id]["state"] == "open"
+    assert findings[rank_id]["decision_ref"] == "decision.rank"
+
+
+def test_new_manual_review_does_not_resolve_other_topic(tmp_path):
+    first = document(tmp_path, "one.md", "pilot.one", "First.")
+    second = document(tmp_path, "two.md", "pilot.two", "Second.")
+    locations = [source(tmp_path, first), source(tmp_path, second)]
+    scope = {"continuity": "example.main", "snapshot": "release.1"}
+    signal_id = conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "signal")
+    conflicts.resolve(tmp_path, signal_id, "decision.signal")
+    rank_id = conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "rank")
+    assert signal_id != rank_id
+    assert conflicts.add_manual(tmp_path, scope, locations, "Possible contradiction", "signal") == signal_id
+    result = conflicts.scan(tmp_path)
+    findings = {item["id"]: item for item in result["findings"]}
+    assert findings[signal_id]["decision_ref"] == "decision.signal"
+    assert findings[rank_id]["state"] == "open"
+
+
+def test_rescan_retains_reviewed_legacy_automatic_finding_without_transferring_decision(tmp_path):
+    document(tmp_path, "one.md", "pilot.one", "First.",
+             extra="aliases:\n  - id: alias.one\n    name: Red\n")
+    document(tmp_path, "two.md", "pilot.two", "Second.",
+             extra="aliases:\n  - id: alias.two\n    name: Red\n")
+    finding = next(item for item in conflicts.scan(tmp_path)["findings"] if item["kind"] == "ambiguous_alias")
+    conflicts.resolve(tmp_path, finding["id"], "decision.red")
+    state_path = tmp_path / ".story/conflicts.json"
+    state = json.loads(state_path.read_text())
+    old = state["findings"][0]
+    old["id"] = legacy_id(old)
+    state_path.write_text(json.dumps(state))
+    result = conflicts.scan(tmp_path)
+    assert conflicts.scan(tmp_path) == result
+    findings = {item["id"]: item for item in result["findings"]}
+    assert findings[old["id"]]["decision_ref"] == "decision.red"
+    assert findings[finding["id"]]["state"] == "open"
+
+
+def test_topic_tampering_invalidates_topic_aware_finding(tmp_path):
+    first = document(tmp_path, "one.md", "pilot.one", "First.")
+    second = document(tmp_path, "two.md", "pilot.two", "Second.")
+    conflicts.add_manual(tmp_path, {"continuity": "example.main", "snapshot": "release.1"},
+                         [source(tmp_path, first), source(tmp_path, second)], "Possible", "signal")
+    state_path = tmp_path / ".story/conflicts.json"
+    state = json.loads(state_path.read_text())
+    state["findings"][0]["topic"] = "rank"
+    state_path.write_text(json.dumps(state))
+    with pytest.raises(ValueError, match="identity"):
+        conflicts.scan(tmp_path)
 
 
 @pytest.mark.parametrize("owner_scope", ["missing", "historical", "historical_section", "continuity", "snapshot", "active"])
