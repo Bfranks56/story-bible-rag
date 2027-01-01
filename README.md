@@ -226,15 +226,22 @@ bible_content/
 ```
 Drafts and archive folders are managed automatically — don't add content there manually.
 
-**6. Build the FAISS index** (run from project root, not from `src/`)
+**6. Build a legacy FAISS index** (run from project root, not from `src/`)
 ```bash
 uv run --locked python src/ingest.py
 ```
-Parses all markdown in `bible_content/` (excluding `drafts/`), generates embeddings, and writes `data/story_bible.index` + `data/metadata.pkl`.  
+This legacy command discovers candidates only under `characters/`, `world/`, and
+`story/`, excluding historical, draft, exercise, script, proposal, hidden and
+staged review paths and symlinks. It then generates embeddings and writes
+`data/story_bible.index` + `data/metadata.pkl`. Pass `--root PATH` to select
+another source collection. **Candidates are not approved canon:** this is not
+approved indexing and does not check the source map or section status.
+Excluded roots and paths beneath recognizable collections are rejected using
+the same rules. Collections are recognized by source directories or `.story`.
 **Cost:** ~$0.01–0.02 for a full ingest at current bible size.  
 **Warning:** An existing index and its metadata may contain historical story data,
-including archived content: the current ingestion script excludes drafts but not
-archives. Do not assume an existing index reflects only current canon. Derived
+including archived content from older ingestion runs. Do not assume an existing
+index reflects only current canon. Derived
 files in `data/` and local evaluations in `private-evals/` are kept local.
 Removing previously tracked copies from the current Git index does not remove
 them from earlier commits; history cleanup is a separate owner decision.
