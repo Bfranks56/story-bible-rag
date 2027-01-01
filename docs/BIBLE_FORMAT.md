@@ -82,6 +82,59 @@ override current front-matter declarations. The metadata validator checks
 declarations only, not Markdown section structure, ID existence across files,
 or approval.
 
+## Copying a template
+
+Copy the appropriate file from [bible-templates](bible-templates/). Replace
+every angle-bracket placeholder with a deliberately assigned value, using the
+same title in front matter and the H1. Select the declared kind explicitly;
+the filename or folder does not determine it. New documents start as `DRAFT`.
+Neither a template nor a status declaration confers approval. Do not copy
+`LOCKED` or an approval claim into new work.
+
+The H2 headings in each template, including revision notes, are required as
+listed above; their contents may remain unresolved. Do not manufacture lore to
+fill them. Optional details belong under these sections as H3 or lower headings,
+and optional metadata is described above. Preserve unusual legacy sections
+under an appropriate H2 or as additional clearly identified H2 sections for
+review; do not discard them merely to fit a template.
+
+For a fact owned by another document in the same continuity and snapshot, link
+to that owner by stable document ID in `links` and, where useful, to its
+specific section. Do not repeat the authoritative fact; use the local section
+for this document's distinct perspective or consequences. If ownership is
+unclear, leave it unresolved for review rather than choosing an owner by path,
+title, or recency.
+
+| Declared kind | Template |
+| --- | --- |
+| `character` | [Character](bible-templates/character.md) |
+| `world`, `institution` | [World or institution](bible-templates/world-institution.md) |
+| `technology`, `mobile_suit` | [Technology or mobile suit](bible-templates/technology-mobile-suit.md) |
+| `relationship`, `dynamic` | [Relationship or dynamic](bible-templates/relationship-dynamic.md) |
+| `concept` | [Concept](bible-templates/concept.md) |
+| `story`, `arc` | [Story or arc](bible-templates/story-arc.md) |
+| `supplement` | [Supplement](bible-templates/supplement.md) |
+
+For a paired template, change the default `kind` to the applicable listed value
+when necessary. P1A.1 classifies inventory paths, not document kinds: its
+active candidates must be reviewed for their actual type; a supplement
+classification suggests the supplement template but still requires review.
+Historical copies, drafts, exercises, scripts and unclassified items also
+require review rather than automatic conversion. For any legacy kind not in
+the table, retain its material and flag the kind for review; do not infer a kind
+from its folder or silently remap it.
+
+For a supplement, resolve `parent_document_id` to an existing parent in the
+same continuity and shared `snapshot`. Record the referenced section IDs under
+Referenced sections. An unknown parent, different snapshot or different
+continuity is a review finding; resolve it before treating the supplement as
+aligned. `src.bible_format.validate_supplement_parent(supplement, parent)`
+compares already-read metadata and returns these findings; pass `None` when the
+parent is unknown. Both supplied mappings must pass `validate_metadata` except
+for unknown legacy fields, or this check raises `ValueError`. It neither finds
+documents nor grants approval; a clean `validate_metadata` result alone does not
+establish alignment.
+
 ## Synthetic example
 
 ```markdown
