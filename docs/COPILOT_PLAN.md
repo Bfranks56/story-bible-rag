@@ -236,9 +236,10 @@ Implement a pure UTF-8 parser. Reuse the P1A.2 metadata reader and P1A.5 block b
 
 ### P1.3 · Enforce ownership from an explicit source map
 
-**Sonnet · Requires P1.2 · Touch** `src/canon.py`, `tests/test_canon.py`, synthetic `tests/fixtures/micro/.story/source-map.json`.
+**Sonnet · Requires P1.2 · Touch** `src/canon.py`, `src/ledger.py`, `tests/test_canon.py`, `docs/BIBLE_FORMAT.md`, synthetic fixtures.
 
 - Define validated records using dataclasses or Pydantic. Map fields are `schema_version`, `continuity`, `snapshot`, `grants[]`. Each grant has `fact_key`, `owner_id`, `path`, `sha256`, `start`, `end`, `status` and `decision_ref`. Allow an optional list of approved `aliases` for each owner. Reference a reviewed decision or original approved snapshot. Do not manufacture approval.
+- Verify references against the author-controlled `.story/ledger.json` contract in `docs/BIBLE_FORMAT.md`. Exact grant approvals and finding resolutions are separate decisions; the ledger reader does not create approvals.
 - Resolve only discovered files and ranges inside one parsed section. Emit a stable citation ID from continuity, snapshot, path, digest and range. Multiple fact keys may share one citation. Deduplicate evidence by that ID.
 - Check grants against P1A.4 review findings. Withhold unresolved ranges and reject grants that contradict explicit scope or status. Require a reviewed ledger reference for legacy ranges with missing metadata. Passing format validation never grants authority.
 - Exclude unmapped and non-locked material with counts. Block the affected snapshot on duplicate active owners for one fact, bad range, changed bytes, missing mapped source, invalid status or cross-continuity reference. Never pick the first match. A valid empty grant set yields no evidence.
@@ -429,7 +430,7 @@ These jobs implement local tools on fictional workspaces. Running them against a
 
 **Luna · Requires P4.4 · Touch** `src/editorial.py`, `tests/test_editorial.py`.
 
-Create a private proposal record with ID, source draft or discussion reference, target fact key, continuity, base snapshot, current owner and digest, proposed text and rationale. Add `propose`, `elevate` and `reject` operations. Record decisions with immutable event IDs, timestamp, actor and reason. A correction references the superseded decision. Treat a proposed new fact as unowned until an owner is supplied. No changes to source grants.
+Create a private proposal record with ID, source draft or discussion reference, target fact key, continuity, base snapshot, current owner and digest, proposed text and rationale. Add `propose`, `elevate` and `reject` operations. Extend the P1.3 ledger contract in `docs/BIBLE_FORMAT.md` for editorial operations and revision history; preserve verification of existing entries. Record decisions with immutable event IDs, timestamp, actor and reason. A correction references the superseded decision. Treat a proposed new fact as unowned until an owner is supplied. No changes to source grants.
 
 **Prove** — repeated requests are idempotent. A rejected idea stays excluded even when mentioned in a newer thread. An elevated idea remains absent from full and ranked packets. A model cannot supply an approval event.
 

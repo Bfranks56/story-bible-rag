@@ -205,8 +205,8 @@ editorial decision already entered in the Canon Audit Ledger:
 uv run --locked python -m src.bible_conflicts --root PATH resolve FINDING_ID --decision-ref decision.example
 ```
 
-The decision reference is an editorial attestation, not a verified ledger
-entry: the ledger is not implemented here. If source bytes change, scanning
+The conflict-review command records an editorial attestation; P1.3 independently
+verifies it against the author-controlled ledger below. If source bytes change, scanning
 reopens the finding and retains the prior decision reference. Re-review the
 current sources and pass one `--source PATH SHA256 START END` for each original
 path to `resolve`; the original locations remain in the record. A stale
@@ -222,7 +222,7 @@ Explicit fact references lacking an active
 owner in the same continuity and snapshot are review findings; historical or
 out-of-scope owners do not satisfy them.
 
-**P1.3 exclusion contract:** validate the entire findings schema, all decision
+**P1.3 exclusion contract:** validate the entire findings schema, decision
 references against the actual ledger, current source digests and reviewed
 ranges before using a review record. Missing, invalid, stale or unverifiable
 records fail safely, not as a clean scan. For each unresolved current finding,
@@ -231,8 +231,7 @@ findings without keys; unknown scope requires conservative handling of affected
 paths. A changed or unavailable source must not release its old disputed range.
 Historical differences are informational, not current disputes. An explicitly
 reviewed, verified decision can release only its reviewed scope. This contract
-does not implement or modify the future P1.3 evidence gate, and legacy retrieval
-is not approved evidence.
+is enforced by `src.canon.resolve`; legacy retrieval is not approved evidence.
 
 The findings file's `scan_state` is null until a scan, then records the
 SHA-256 of the sidecar bytes (null if absent) and the relative paths and
@@ -240,6 +239,44 @@ SHA-256 digests of all scanned Markdown. P1.3 must check this inventory and
 sidecar against a fresh safe discovery, not just validate individual findings;
 an added, removed or changed source or changed sidecar requires a new scan
 before the review state can be trusted. Annotation remains optional.
+
+## Source ownership and the decision ledger
+
+The private `.story/source-map.json` has `schema_version: "1"`, `continuity`,
+`snapshot`, and `grants`. Each grant has `fact_key`, `owner_id`, a relative
+`path`, original-byte `sha256`, 1-based inclusive `start` and `end`, `status`,
+and `decision_ref`. An optional `aliases` list contains approved strings.
+All ranges must fit inside one parsed section in a discovered source. Only
+`LOCKED` grants may yield evidence; the other recognized statuses remain
+ineligible. A map with no grants yields no evidence.
+
+The author-controlled private `.story/ledger.json` is the trust boundary. It
+has `schema_version: "1"` and a `decisions` array. Every decision has a unique
+`id`, `continuity`, `snapshot`, `actor: "author"`, a UTC ISO 8601 `timestamp`
+ending in `Z`, a nonempty `reason`, and one of these kinds:
+
+- `approve_grant`: `grant` is the complete corresponding source-map grant,
+  including approved aliases if present, except for `decision_ref`.
+- `resolve_finding`: `finding_id` identifies the P1A.4 finding and
+  `reviewed_sources` contains the exact reviewed paths, digests and ranges.
+
+An approval and a finding resolution are separate decisions: resolving a
+finding does not approve a grant. References must match the decision kind and
+scope exactly. A reviewed finding releases only its verified reviewed range;
+unresolved findings withhold affected keys and overlapping ranges. Missing or
+stale scans, malformed records and mismatched approvals fail closed. Legacy
+ranges with missing metadata require the same exact author approval and any
+applicable unknown-scope finding must also be reviewed. No format check,
+filename, citation ID, or model output is itself an approval or proof that
+the cited prose supports a claim. This contract does not authenticate or sign
+the local ledger and does not provide commands to create approvals.
+
+`src.canon.resolve(root)` returns immutable evidence records and exclusion
+counts, or raises on a blocked snapshot. Citation IDs bind continuity,
+snapshot, path, source digest and range; grants sharing that identity are
+deduplicated. Conflict scans cover the complete audit inventory, including
+non-candidate sources, and the gate checks that inventory and the facts
+sidecar against the current workspace.
 
 ## Lossless review copies
 
