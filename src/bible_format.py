@@ -217,3 +217,36 @@ def validate_metadata(metadata: dict[str, Any]) -> tuple[Diagnostic, ...]:
                 if not isinstance(status, str) or status not in STATUSES:
                     add("invalid_status", f"section_statuses.{section}", "Declare one of the documented uppercase statuses.")
     return tuple(diagnostics)
+
+
+def validate_supplement_parent(
+    supplement: dict[str, Any], parent: dict[str, Any] | None,
+) -> tuple[Diagnostic, ...]:
+    """Compare a supplement with an explicitly supplied parent; do not discover files.
+
+    Both supplied metadata mappings must pass validate_metadata apart from
+    unknown legacy fields. Invalid input raises ValueError rather than appearing
+    aligned. None or a different document ID means the parent is unknown.
+    """
+    if supplement.get("kind") != "supplement":
+        raise ValueError("Expected supplement metadata.")
+    for label, metadata in (("supplement", supplement), ("parent", parent)):
+        if metadata is not None:
+            errors = [d for d in validate_metadata(metadata) if d.code != "unknown_field"]
+            if errors:
+                raise ValueError(f"Invalid {label} metadata: {errors[0].code} at {errors[0].location}.")
+
+    if parent is None or parent["document_id"] != supplement["parent_document_id"]:
+        return (Diagnostic(
+            "unknown_parent", "parent_document_id",
+            "Resolve the supplement's parent document ID for review.",
+        ),)
+
+    findings = []
+    for field in ("snapshot", "continuity"):
+        if supplement[field] != parent[field]:
+            findings.append(Diagnostic(
+                f"{field}_mismatch", field,
+                f"Resolve the supplement and parent {field} difference.",
+            ))
+    return tuple(findings)

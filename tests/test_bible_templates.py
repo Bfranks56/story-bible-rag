@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from src.bible_format import KINDS, Diagnostic, read_metadata, validate_metadata
+from src.bible_format import KINDS, read_metadata, validate_metadata, validate_supplement_parent
 
 
 TEMPLATES = Path("docs/bible-templates")
@@ -61,16 +61,6 @@ def instantiate(filename, kind):
     return text
 
 
-def review_supplement(supplement, parents):
-    """Model the documented manual review; P1A.2 does not resolve references."""
-    parent = parents.get(supplement["parent_document_id"])
-    if parent is None:
-        return (Diagnostic("unknown_parent", "parent_document_id", "Resolve the parent for review."),)
-    if supplement["snapshot"] != parent["snapshot"]:
-        return (Diagnostic("snapshot_mismatch", "snapshot", "Resolve the snapshot difference."),)
-    return ()
-
-
 @pytest.mark.parametrize(
     ("filename", "kind"),
     [(filename, kind) for filename, spec in TYPES.items() for kind in spec["kinds"]],
@@ -104,22 +94,37 @@ def test_every_template_starts_as_draft_without_approval_claims():
 
 
 @pytest.mark.parametrize(
-    ("parent_id", "parent_snapshot", "expected"),
+    ("parent_id", "parent_snapshot", "parent_continuity", "expected"),
     [
-        ("world.example", "snapshot.example", None),
-        ("world.unknown", "snapshot.example", "unknown_parent"),
-        ("world.example", "snapshot.other", "snapshot_mismatch"),
+        ("world.example", "snapshot.example", "continuity.example", []),
+        (None, "snapshot.example", "continuity.example", ["unknown_parent"]),
+        ("world.other", "snapshot.example", "continuity.example", ["unknown_parent"]),
+        ("world.example", "snapshot.other", "continuity.example", ["snapshot_mismatch"]),
+        ("world.example", "snapshot.example", "continuity.other", ["continuity_mismatch"]),
+        ("world.example", "snapshot.other", "continuity.other", ["snapshot_mismatch", "continuity_mismatch"]),
     ],
 )
-def test_supplement_manual_review_reports_parent_and_snapshot_findings(
-    parent_id, parent_snapshot, expected,
+def test_supplement_parent_review_findings(
+    parent_id, parent_snapshot, parent_continuity, expected,
 ):
     supplement = read_metadata(instantiate("supplement.md", "supplement")).metadata
-    supplement["parent_document_id"] = parent_id
-    parent = read_metadata(instantiate("world-institution.md", "world")).metadata
-    parent["snapshot"] = parent_snapshot
     assert not validate_metadata(supplement)
-    assert not validate_metadata(parent)
-    findings = review_supplement(supplement, {parent["document_id"]: parent})
-    assert [finding.code for finding in findings] == ([expected] if expected else [])
+    parent = None
+    if parent_id is not None:
+        parent = read_metadata(instantiate("world-institution.md", "world")).metadata
+        parent.update(document_id=parent_id, snapshot=parent_snapshot, continuity=parent_continuity)
+        assert not validate_metadata(parent)
+    findings = validate_supplement_parent(supplement, parent)
+    assert [finding.code for finding in findings] == expected
     assert all(finding.location and finding.remedy for finding in findings)
+
+
+def test_supplement_parent_review_rejects_invalid_metadata():
+    supplement = read_metadata(instantiate("supplement.md", "supplement")).metadata
+    parent = read_metadata(instantiate("world-institution.md", "world")).metadata
+    del parent["snapshot"]
+    with pytest.raises(ValueError, match="Invalid parent metadata: missing_field at snapshot"):
+        validate_supplement_parent(supplement, parent)
+    del supplement["parent_document_id"]
+    with pytest.raises(ValueError, match="Invalid supplement metadata: missing_field at parent_document_id"):
+        validate_supplement_parent(supplement, None)

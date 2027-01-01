@@ -126,11 +126,14 @@ from its folder or silently remap it.
 
 For a supplement, resolve `parent_document_id` to an existing parent in the
 same continuity and shared `snapshot`. Record the referenced section IDs under
-Referenced sections. An unknown parent or different snapshot is a review
-finding; resolve it before treating the supplement as aligned. The P1A.2
-metadata validator cannot resolve parents or compare snapshots across
-documents, so these checks currently require manual review, not a clean
-validator result.
+Referenced sections. An unknown parent, different snapshot or different
+continuity is a review finding; resolve it before treating the supplement as
+aligned. `src.bible_format.validate_supplement_parent(supplement, parent)`
+compares already-read metadata and returns these findings; pass `None` when the
+parent is unknown. Both supplied mappings must pass `validate_metadata` except
+for unknown legacy fields, or this check raises `ValueError`. It neither finds
+documents nor grants approval; a clean `validate_metadata` result alone does not
+establish alignment.
 
 ## Synthetic example
 
