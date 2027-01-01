@@ -135,6 +135,101 @@ for unknown legacy fields, or this check raises `ValueError`. It neither finds
 documents nor grants approval; a clean `validate_metadata` result alone does not
 establish alignment.
 
+## Private conflict review
+
+P1A.4 annotates facts incrementally in `<root>/.story/facts.json`; it does not
+add fields to Markdown metadata or make an authority grant. Assign the stable
+fact key, scope, document ID, role and original-byte SHA-256 deliberately.
+`source` uses a root-relative path and 1-based inclusive lines within the
+Markdown body, without crossing an H1 or H2 heading. Explicit section status
+overrides apply to the range. An `owner`
+claims ownership; a `reference` points to an existing owner and has no value.
+Omit `value` when unknown. To compare values, a reviewer must choose a common
+`domain` and stable discrete `item` IDs; distinct items in the same domain are
+potentially inconsistent, not an automated judgment about prose. Different
+domains or ordinary wording are not compared. No key or value is extracted
+from prose, and complete annotation is not required.
+
+```json
+{
+  "schema_version": "1",
+  "facts": [{
+    "fact_key": "pilot.ves.signal",
+    "document_id": "pilot.ves",
+    "continuity": "example.main",
+    "snapshot": "release.1",
+    "source": {"path": "characters/ves.md", "sha256": "<64 lowercase hex characters>", "start": 12, "end": 12},
+    "role": "owner",
+    "value": {"domain": "signal.pattern", "item": "two-short"}
+  }]
+}
+```
+
+Replace the digest placeholder with the actual SHA-256. A malformed sidecar or
+findings file is an error, never an empty result. Scanning writes
+`.story/conflicts.json` privately and prints counts only:
+
+```sh
+uv run --locked python -m src.bible_conflicts --root PATH scan
+uv run --locked python -m src.bible_conflicts --root PATH sheet review.html
+```
+
+The create-only HTML sheet lives under `.story/reports/`, displays exact
+digest-bound excerpts side by side and must stay private. A missing target or
+unknown scope has only one available source; it is not silently assigned a
+second digest. `historical_difference` is separate from current conflicts.
+Missing or invalid metadata is `unknown_scope`, not a current conflict.
+Matching passages and values are review leads only; a clean scan cannot prove
+narrative consistency.
+
+To record a paraphrased contradiction, provide two current source locations
+and optionally repeat `--fact-key KEY`; no fact key is required:
+
+```sh
+uv run --locked python -m src.bible_conflicts --root PATH manual \
+  --continuity example.main --snapshot release.1 --topic signal \
+  --reason "Possible contradiction" \
+  --source characters/one.md SHA256 START END \
+  --source characters/two.md SHA256 START END
+```
+
+Use the finding ID from the private findings file to record an explicit
+editorial decision already entered in the Canon Audit Ledger:
+
+```sh
+uv run --locked python -m src.bible_conflicts --root PATH resolve FINDING_ID --decision-ref decision.example
+```
+
+The decision reference is an editorial attestation, not a verified ledger
+entry: the ledger is not implemented here. If source bytes change, scanning
+reopens the finding and retains the prior decision reference. Re-review the
+current sources and pass one `--source PATH SHA256 START END` for each original
+path to `resolve`; the original locations remain in the record. A stale
+declaration also remains visible until reviewed. Finding IDs are stable for
+unchanged kind, scope, keys, source ranges/digests, reason and relevant
+declaration basis; rescans retain
+both manual and automatic findings rather than interpreting disappearance as
+resolution.
+
+**P1.3 exclusion contract:** validate the entire findings schema, all decision
+references against the actual ledger, current source digests and reviewed
+ranges before using a review record. Missing, invalid, stale or unverifiable
+records fail safely, not as a clean scan. For each unresolved current finding,
+withhold grants for its fact keys and for overlapping source ranges, including
+findings without keys; unknown scope requires conservative handling of affected
+paths. A changed or unavailable source must not release its old disputed range.
+Historical differences are informational, not current disputes. An explicitly
+reviewed, verified decision can release only its reviewed scope. This contract
+does not implement or modify the future P1.3 evidence gate, and legacy retrieval
+is not approved evidence.
+
+The findings file's `scan_state` is null until a scan, then records the
+SHA-256 of the sidecar bytes (null if absent) and the relative paths and
+SHA-256 digests of all scanned Markdown. P1.3 must check this inventory and
+sidecar against a fresh safe discovery, not just validate individual findings;
+an added, removed or changed source or changed sidecar requires a new scan
+before the review state can be trusted. Annotation remains optional.
+
 ## Synthetic example
 
 ```markdown
