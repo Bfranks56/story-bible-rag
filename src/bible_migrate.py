@@ -12,7 +12,7 @@ import sys
 
 import yaml
 
-from src.bible_audit import _FENCE, _HEADING, _parse
+from src.bible_audit import _DECLARATION, _FENCE, _HEADING, _parse
 from src.bible_conflicts import _DIR, _json, _path, _read_at, _read_source
 from src.bible_format import REQUIRED_FIELDS, read_metadata, validate_metadata
 
@@ -57,6 +57,7 @@ def _json_value(value):
 
 def _comment_lines_and_boundaries(lines, start):
     comments, boundaries = set(), set()
+    visible = list(lines)
     fence = None
     in_comment = False
     for index in range(start, len(lines)):
@@ -75,12 +76,15 @@ def _comment_lines_and_boundaries(lines, start):
             if fence:
                 continue
         offset = 0
+        masked = list(text)
         while offset < len(text):
             if in_comment:
                 comments.add(index)
                 end = text.find("-->", offset)
                 if end < 0:
+                    masked[offset:] = " " * (len(text) - offset)
                     break
+                masked[offset:end + 3] = " " * (end + 3 - offset)
                 in_comment = False
                 offset = end + 3
             else:
@@ -88,23 +92,23 @@ def _comment_lines_and_boundaries(lines, start):
                 if opening < 0:
                     break
                 comments.add(index)
+                masked[opening:opening + 4] = " " * 4
                 in_comment = True
                 offset = opening + 4
         if in_comment:
             comments.add(index)
+        visible[index] = "".join(masked) + lines[index][len(text):]
     if in_comment:
         boundaries.add(len(lines))
-    return comments, boundaries
+    return comments, boundaries, visible
 
 
 def _headings(lines, start):
     fence = None
     result = []
-    comments, _ = _comment_lines_and_boundaries(lines, start)
+    _, _, visible = _comment_lines_and_boundaries(lines, start)
     for index in range(start, len(lines)):
-        text = lines[index].rstrip("\r\n")
-        if index in comments:
-            continue
+        text = visible[index].rstrip("\r\n")
         marker = _FENCE.match(text)
         if marker:
             run = marker.group(1)
@@ -134,13 +138,11 @@ def _same_metadata(left, right):
 def _fenced_boundaries(lines, start):
     fenced = set()
     fence = None
-    comments, _ = _comment_lines_and_boundaries(lines, start)
+    _, _, visible = _comment_lines_and_boundaries(lines, start)
     for index in range(start, len(lines)):
         if fence:
             fenced.add(index)
-        if index in comments:
-            continue
-        text = lines[index].rstrip("\r\n")
+        text = visible[index].rstrip("\r\n")
         marker = _FENCE.match(text)
         if marker:
             run = marker.group(1)
@@ -208,20 +210,18 @@ def _prepare(item, data):
     for diagnostic in validate_metadata(metadata):
         if diagnostic.code != "unknown_field":
             pending.append(f"{diagnostic.code}:{diagnostic.location}")
-    comment_lines, comment_boundaries = _comment_lines_and_boundaries(original_lines, header_end)
-    audit_text = "".join(
-        ("\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else "\r" if line.endswith("\r") else "")
-        if i in comment_lines else line
-        for i, line in enumerate(original_lines)
-    )
+    comment_lines, comment_boundaries, visible = _comment_lines_and_boundaries(original_lines, header_end)
+    audit_text = "".join(visible)
     audit, _, _ = _parse(audit_text.encode("utf-8"), item["path"])
-    if any(h["line"] - 1 not in comment_lines
-           and h["line"] not in {i + 1 for i, _, _ in _headings(original_lines, header_end)}
+    for index in sorted(comment_lines):
+        visible_text = visible[index].strip()
+        if _HEADING.match(visible_text) or _DECLARATION.match(visible_text):
+            pending.append(f"mixed_comment_structure_requires_review:{index + 1}")
+    if any(h["line"] not in {i + 1 for i, _, _ in _headings(original_lines, header_end)}
            for h in audit["headings"]):
         pending.append("unsupported_heading_requires_review")
     declarations = [d for d in audit["declarations"] if d["source"] == "body"
-                    and d["field"] in ("version", "document_version", "status")
-                    and d["line"] - 1 not in comment_lines]
+                    and d["field"] in ("version", "document_version", "status")]
     for declaration in declarations:
         field = "version" if declaration["field"] == "document_version" else declaration["field"]
         if field not in item.get("reviewed_declarations", []) or field not in item["metadata"]:

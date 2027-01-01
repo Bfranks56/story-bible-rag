@@ -388,3 +388,53 @@ def test_comment_heading_is_preserved_and_ignored_in_successful_stage(tmp_path):
         new = staged.splitlines()[location["staged"] - 1]
         assert new == old or (old.startswith(b"## ") and new.startswith(old + b" {#"))
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("line", [
+    "# Legacy title <!-- editorial note -->",
+    "<!-- editorial note --> # Legacy title",
+    "## Identity <!-- editorial note -->",
+])
+def test_visible_heading_with_inline_comment_cannot_stage(tmp_path, line):
+    path = fixture(tmp_path)
+    path.write_text(path.read_text().replace("# Étoile\n", f"# Étoile\n{line}\n", 1))
+    original = path.read_bytes()
+    instruction = item(tmp_path, path)
+    number = original.decode().splitlines().index(line) + 1
+    result = migrate.dry_run(tmp_path, spec(instruction))[0]
+    assert f"mixed_comment_structure_requires_review:{number}" in result["pending"]
+    with pytest.raises(ValueError, match="pending"):
+        stage(tmp_path, "mixed-heading", spec(instruction))
+    assert path.read_bytes() == original
+    assert not (tmp_path / ".story/staging/mixed-heading/manifest.json").exists()
+
+
+def test_visible_heading_after_multiline_comment_is_pending(tmp_path):
+    path = fixture(tmp_path)
+    path.write_text(path.read_text().replace(
+        "# Étoile\n", "# Étoile\n<!-- note\n--> # Another title\n", 1
+    ))
+    instruction = item(tmp_path, path)
+    line = path.read_text().splitlines().index("--> # Another title") + 1
+    result = migrate.dry_run(tmp_path, spec(instruction))[0]
+    assert f"mixed_comment_structure_requires_review:{line}" in result["pending"]
+    with pytest.raises(ValueError, match="pending"):
+        stage(tmp_path, "mixed-multiline", spec(instruction))
+
+
+def test_visible_status_with_inline_comment_remains_reviewable(tmp_path):
+    path = fixture(tmp_path)
+    line = "Status: LOCKED <!-- old status -->"
+    path.write_text(path.read_text().replace("# Étoile\n", f"# Étoile\n{line}\n", 1))
+    original = path.read_bytes()
+    instruction = item(tmp_path, path)
+    number = original.decode().splitlines().index(line) + 1
+    result = migrate.dry_run(tmp_path, spec(instruction))[0]
+    assert f"mixed_comment_structure_requires_review:{number}" in result["pending"]
+    assert "body_declaration_requires_review:status" in result["pending"]
+    assert any(d["field"] == "status" and d["value"] == "LOCKED" for d in result["body_declarations"])
+    instruction["reviewed_declarations"] = ["status"]
+    with pytest.raises(ValueError, match="pending"):
+        stage(tmp_path, "mixed-status", spec(instruction))
+    assert path.read_bytes() == original
+    assert not (tmp_path / ".story/staging/mixed-status/manifest.json").exists()
