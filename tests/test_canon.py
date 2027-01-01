@@ -320,3 +320,141 @@ def test_scan_and_review_records_are_required(tmp_path):
     (story / "conflicts.json").unlink()
     with pytest.raises(FileNotFoundError):
         canon.resolve(tmp_path)
+
+
+def declaration(root, path, owner, key="pilot.ves.signal"):
+    source = grant(root, path)
+    return {"fact_key": key, "document_id": owner, "continuity": CONTINUITY,
+            "snapshot": SNAPSHOT, "source": {k: source[k] for k in ("path", "sha256", "start", "end")},
+            "role": "owner"}
+
+
+@pytest.mark.parametrize("legacy_scope", [False, True])
+def test_missing_current_automatic_finding_is_withheld_read_only(tmp_path, legacy_scope):
+    first = doc(tmp_path, "one.md", body="First signal.\n")
+    other_name = "archive/two.md" if legacy_scope else "two.md"
+    second = doc(tmp_path, other_name, body="Second signal.\n")
+    second.write_text(second.read_text().replace("pilot.ves", "pilot.other"))
+    third = doc(tmp_path, "three.md", body="Unrelated fact.\n")
+    third.write_text(third.read_text().replace("pilot.ves", "pilot.third"))
+    grants = [grant(tmp_path, first), grant(tmp_path, third, key="pilot.third.fact",
+                                            owner="pilot.third", ref="decision.two")]
+    story = setup(tmp_path, grants)
+    write_json(story / "facts.json", {"schema_version": "1", "facts": [
+        declaration(tmp_path, first, "pilot.ves"), declaration(tmp_path, second, "pilot.other")]})
+    conflicts.scan(tmp_path, all_candidates=not legacy_scope)
+    state = json.loads((story / "conflicts.json").read_text())
+    if legacy_scope:
+        assert not any(f["kind"] == "competing_owners" for f in state["findings"])
+    else:
+        assert any(f["kind"] == "competing_owners" for f in state["findings"])
+        state["findings"] = [f for f in state["findings"] if f["kind"] != "competing_owners"]
+        write_json(story / "conflicts.json", state)
+    before = (story / "conflicts.json").read_bytes()
+    result = canon.resolve(tmp_path)
+    assert [e.fact_keys for e in result.evidence] == [("pilot.third.fact",)]
+    assert result.exclusions["disputed"] == 1
+    assert (story / "conflicts.json").read_bytes() == before
+
+
+def test_recomputed_finding_preserves_verified_decision(tmp_path):
+    first = doc(tmp_path, "one.md", body="First signal.\n")
+    second = doc(tmp_path, "two.md", body="Second signal.\n")
+    second.write_text(second.read_text().replace("pilot.ves", "pilot.other"))
+    story = setup(tmp_path, [grant(tmp_path, first)])
+    write_json(story / "facts.json", {"schema_version": "1", "facts": [
+        declaration(tmp_path, first, "pilot.ves"), declaration(tmp_path, second, "pilot.other")]})
+    finding = next(f for f in conflicts.scan(tmp_path, all_candidates=True)["findings"]
+                   if f["kind"] == "competing_owners")
+    assert not canon.resolve(tmp_path).evidence
+    reviewed(tmp_path, finding, finding["sources"])
+    assert len(canon.resolve(tmp_path).evidence) == 1
+
+
+def test_section_override_cannot_cross_real_h1(tmp_path):
+    path = doc(tmp_path, status="DRAFT", extra="section_statuses:\n  signal: LOCKED\n",
+               body="Two flashes.\n# Other\nDraft-only prose.\n")
+    g = grant(tmp_path, path)
+    g["start"] += 2
+    g["end"] += 2
+    setup(tmp_path, [g])
+    with pytest.raises(ValueError, match="section"):
+        canon.resolve(tmp_path)
+
+
+@pytest.mark.parametrize("status", ["SUPERSEDED", "REJECTED"])
+def test_historical_document_cannot_be_revived_by_section(tmp_path, status):
+    tmp_path = tmp_path / "collection"
+    tmp_path.mkdir()
+    path = doc(tmp_path, status=status, extra="section_statuses:\n  signal: LOCKED\n")
+    setup(tmp_path, [grant(tmp_path, path)])
+    with pytest.raises(ValueError, match="status"):
+        canon.resolve(tmp_path)
+
+
+@pytest.mark.parametrize("extra,body", [
+    ("section_statuses:\n  typo: OPEN\n", "Two flashes.\n"),
+    ("section_statuses:\n  signal: OPEN\n",
+     "Two flashes.\n## Repeated {#signal}\nOther text.\n"),
+    ("section_statuses:\n  missing: OPEN\n",
+     "Two flashes.\n```\n## Hidden {#missing}\n```\n"),
+])
+def test_section_overrides_require_unique_real_h2(tmp_path, extra, body):
+    path = doc(tmp_path, extra=extra, body=body)
+    setup(tmp_path, [grant(tmp_path, path)])
+    with pytest.raises(ValueError, match="unique H2"):
+        canon.resolve(tmp_path)
+
+
+def test_draft_document_can_have_a_reviewed_locked_section(tmp_path):
+    tmp_path = tmp_path / "collection"
+    tmp_path.mkdir()
+    path = doc(tmp_path, status="DRAFT", extra="section_statuses:\n  signal: LOCKED\n")
+    setup(tmp_path, [grant(tmp_path, path)])
+    assert len(canon.resolve(tmp_path).evidence) == 1
+
+
+@pytest.mark.parametrize("field,new_value", [
+    ("continuity", "example.other"), ("snapshot", "release.other"),
+])
+def test_open_dispute_survives_scope_change_and_needs_new_review(tmp_path, field, new_value):
+    first = doc(tmp_path, "one.md", body="First signal.\n")
+    second = doc(tmp_path, "two.md", body="Second signal.\n")
+    second.write_text(second.read_text().replace("pilot.ves", "pilot.other"))
+    third = doc(tmp_path, "three.md", body="Unrelated fact.\n")
+    third.write_text(third.read_text().replace("pilot.ves", "pilot.third")
+                     .replace(f"{field}: {CONTINUITY if field == 'continuity' else SNAPSHOT}",
+                              f"{field}: {new_value}"))
+    story = setup(tmp_path, [grant(tmp_path, first)])
+    s1 = {k: grant(tmp_path, first)[k] for k in ("path", "sha256", "start", "end")}
+    s2 = {k: grant(tmp_path, second)[k] for k in ("path", "sha256", "start", "end")}
+    finding_id = conflicts.add_manual(tmp_path, {"continuity": CONTINUITY, "snapshot": SNAPSHOT},
+                                      [s1, s2], "Possible conflict", "signal")
+    conflicts.scan(tmp_path)
+    first.write_text(first.read_text().replace(
+        f"{field}: {CONTINUITY if field == 'continuity' else SNAPSHOT}", f"{field}: {new_value}"))
+    new_grants = [grant(tmp_path, first), grant(tmp_path, third, key="pilot.third.fact",
+                                                owner="pilot.third", ref="decision.two")]
+    setup(tmp_path, new_grants)
+    replace(story / "source-map.json", lambda d: d.update({field: new_value}))
+    replace(story / "ledger.json", lambda d: [entry.update({field: new_value}) for entry in d["decisions"]])
+    result = canon.resolve(tmp_path)
+    assert [e.fact_keys for e in result.evidence] == [("pilot.third.fact",)]
+    updated = {k: new_grants[0][k] for k in ("path", "sha256", "start", "end")}
+    conflicts.resolve(tmp_path, finding_id, "decision.review", [updated, s2])
+    review_decision = decision("resolve_finding", "decision.review",
+                               finding_id=finding_id, reviewed_sources=[updated, s2])
+    replace(story / "ledger.json", lambda d: d["decisions"].append(review_decision))
+    assert [e.fact_keys for e in canon.resolve(tmp_path).evidence] == [("pilot.third.fact",)]
+    replace(story / "ledger.json", lambda d: d["decisions"][-1].update({field: new_value}))
+    assert len(canon.resolve(tmp_path).evidence) == 2
+
+
+def test_edited_finding_scope_does_not_hide_same_current_source(tmp_path):
+    path = doc(tmp_path)
+    story = setup(tmp_path, [grant(tmp_path, path)])
+    source = {k: grant(tmp_path, path)[k] for k in ("path", "sha256", "start", "end")}
+    finding = conflicts._finding("prose_contradiction", {"continuity": "example.other", "snapshot": SNAPSHOT},
+                                 [], [source], "Possible contradiction", "signal", "manual")
+    replace(story / "conflicts.json", lambda d: d["findings"].append(finding))
+    assert not canon.resolve(tmp_path).evidence

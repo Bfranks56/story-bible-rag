@@ -311,39 +311,44 @@ def _current(source, documents):
 
 def _fact_status(source, parsed, text):
     """Apply explicit H2 status overrides to a declaration's entire range."""
+    from src.bible_migrate import _headings
+
     lines = text.splitlines()
     body_start = len(lines) - len(parsed.body.splitlines()) + 1
     if source["start"] < body_start:
         raise ValueError("Fact range must be in the Markdown body")
-    _, _, lines = bible_audit._comment_lines_and_boundaries(lines, body_start - 1)
-    current = None
-    fence = None
-    for number, line in enumerate(lines[body_start - 1:source["end"]], body_start):
-        marker = bible_audit._FENCE.match(line)
-        if marker:
-            run = marker.group(1)
-            if fence is None:
-                fence = (run[0], len(run))
-            elif run[0] == fence[0] and len(run) >= fence[1] and not line[marker.end():].strip():
-                fence = None
-            continue
-        if fence:
-            continue
-        heading = re.match(r"^ {0,3}##\s+.*?\s+\{#([a-z0-9._-]+)\}\s*$", line)
-        if re.match(r"^ {0,3}##\s+", line):
-            if source["start"] <= number <= source["end"]:
-                raise ValueError("Fact range must not cross a section heading")
-            current = heading.group(1) if heading else None
-        elif re.match(r"^ {0,3}#{1,2}\s+", line) and source["start"] <= number <= source["end"]:
-            raise ValueError("Fact range must not cross a section heading")
+    headings = _headings(lines, body_start - 1)
+    section_ids = []
+    for _, level, title in headings:
+        if level == 2:
+            match = re.fullmatch(r".+?\s+\{#([a-z0-9]+(?:[._-][a-z0-9]+)*)\}", title)
+            if match:
+                section_ids.append(match.group(1))
     overrides = parsed.metadata.get("section_statuses", {})
+    if (not isinstance(overrides, dict)
+            or any(section_ids.count(key) != 1 for key in overrides)):
+        raise ValueError("Section status override must identify a unique H2")
+    current = None
+    for index, level, title in headings:
+        number = index + 1
+        if number > source["end"]:
+            break
+        if level not in (1, 2):
+            continue
+        if source["start"] <= number <= source["end"]:
+            raise ValueError("Fact range must not cross a section heading")
+        match = re.fullmatch(r".+?\s+\{#([a-z0-9]+(?:[._-][a-z0-9]+)*)\}", title)
+        current = match.group(1) if level == 2 and match else None
     if overrides and current is None:
         raise ValueError("Fact range has no identifiable section")
+    if parsed.metadata["status"] in _HISTORICAL:
+        return parsed.metadata["status"]
     return overrides.get(current, parsed.metadata["status"])
 
 
-def _scan(root, root_fd, facts, *, all_candidates=False):
-    documents = _documents(root, root_fd)
+def _scan(root, root_fd, facts, *, all_candidates=False, documents=None):
+    if documents is None:
+        documents = _documents(root, root_fd)
     findings = []
     active = {}
     historical = {}
@@ -564,8 +569,13 @@ def resolve(root, finding_id, decision_ref, reviewed_sources=None):
             _source(source)
         if any(not _current(s, documents) for s in sources):
             raise ValueError("Stale finding requires re-review against current sources")
-        if any(_scope(documents[s["path"]][1]) != item["scope"] for s in sources):
-            raise ValueError("Reviewed source scope does not match")
+        scopes = [_scope(documents[s["path"]][1]) for s in sources]
+        if any(scope != item["scope"] for scope in scopes):
+            unique = {tuple(sorted(scope.items())) for scope in scopes}
+            if (reviewed_sources is None or set(item["scope"]) != {"continuity", "snapshot"}
+                    or any(set(scope) != {"continuity", "snapshot"} for scope in scopes)
+                    or len(unique | {tuple(sorted(item["scope"].items()))}) > 2):
+                raise ValueError("Reviewed source scope does not match")
         if item["state"] == "reviewed":
             item["decision_history"].append(item["decision_ref"])
         item["state"], item["decision_ref"], item["reviewed_sources"] = "reviewed", decision_ref, sources

@@ -114,16 +114,28 @@ def _contains(source, grant):
 def _withheld(grant, findings, decisions, continuity, snapshot, documents):
     for finding in findings:
         scope = finding["scope"]
-        if any(scope.get(k, v) != v for k, v in (("continuity", continuity), ("snapshot", snapshot))):
-            continue
         if finding["kind"] == "historical_difference":
             continue
         sources = finding["sources"]
+        def conflicts_with_scope(source):
+            entry = documents.get(source["path"])
+            actual = conflicts._scope(entry[1]) if entry else {}
+            return any(actual[k] != value for k, value in scope.items() if k in actual)
+
+        same_path_stale = any(
+            source["path"] == grant["path"]
+            and (not conflicts._current(source, documents) or conflicts_with_scope(source))
+            for source in sources
+        )
+        if (any(scope.get(k, v) != v for k, v in (("continuity", continuity), ("snapshot", snapshot)))
+                and not same_path_stale):
+            continue
         stale = any(not conflicts._current(s, documents) for s in sources)
         affected = (grant["fact_key"] in finding["fact_keys"]
                     or any(_overlap(grant, s) for s in sources)
                     or (finding["kind"] == "unknown_scope"
                         and any(grant["path"] == s["path"] for s in sources))
+                    or same_path_stale
                     or (stale and any(grant["path"] == s["path"] for s in sources)))
         if not affected:
             continue
@@ -132,20 +144,21 @@ def _withheld(grant, findings, decisions, continuity, snapshot, documents):
             (decision := decisions.get(ref)) is not None
             and decision["kind"] == "resolve_finding"
             and decision["finding_id"] == finding["id"]
-            and decision["continuity"] == continuity and decision["snapshot"] == snapshot
+            and ((decision["continuity"], decision["snapshot"]) == (continuity, snapshot)
+                 or all(decision[k] == value for k, value in scope.items()))
             for ref in finding["decision_history"]
         )
-        def source_in_scope(source):
+        def source_in_scope(source, expected):
             parsed = documents[source["path"]][1]
             explicit = conflicts._scope(parsed)
-            return all(explicit.get(k, v) == v for k, v in (
-                ("continuity", continuity), ("snapshot", snapshot)))
+            return all(explicit.get(k, v) == v for k, v in expected.items())
 
+        target_scope = {"continuity": continuity, "snapshot": snapshot}
         if (finding["state"] != "reviewed" or not resolves(decisions, finding, continuity, snapshot)
                 or not history_valid
                 or any(not conflicts._current(s, documents) for s in reviewed)
-                or any(not source_in_scope(s) for s in reviewed)
-                or not any(_contains(s, grant) for s in reviewed)):
+                or any(not (source_in_scope(s, scope) or source_in_scope(s, target_scope)) for s in reviewed)
+                or not any(_contains(s, grant) and source_in_scope(s, target_scope) for s in reviewed)):
             return True
     return False
 
@@ -173,8 +186,8 @@ def resolve(root):
         findings_data = conflicts._json(conflicts._read_at(story, "conflicts.json"))
         findings = conflicts._validate_findings(findings_data)
         facts_bytes = _read_optional(story, "facts.json")
-        if facts_bytes is not None:
-            conflicts._declarations(conflicts._json(facts_bytes))
+        facts = conflicts._declarations(
+            conflicts._json(facts_bytes) if facts_bytes is not None else {"schema_version": "1", "facts": []})
         documents = conflicts._documents(root, root_fd)
         state = findings_data["scan_state"]
         if (state is None or state["facts_sha256"] != (_digest(facts_bytes) if facts_bytes is not None else None)
@@ -182,6 +195,8 @@ def resolve(root):
             raise ValueError("Conflict scan is missing or stale")
         if not set(discovery.paths) <= documents.keys():
             raise ValueError("Conflict scan does not cover discovered sources")
+        _, detected = conflicts._scan(root, root_fd, facts, all_candidates=True, documents=documents)
+        findings = conflicts._merge(findings, detected)
 
         owners = {}
         candidates = set(discovery.paths)

@@ -238,7 +238,20 @@ SHA-256 of the sidecar bytes (null if absent) and the relative paths and
 SHA-256 digests of all scanned Markdown. P1.3 must check this inventory and
 sidecar against a fresh safe discovery, not just validate individual findings;
 an added, removed or changed source or changed sidecar requires a new scan
-before the review state can be trusted. Annotation remains optional.
+before the review state can be trusted. At evidence resolution, automatic
+detections are recomputed read-only with the `--all-candidates` scope and
+compared with persisted findings; missing detections are treated as open.
+This also prevents a legacy-scope scan from hiding stricter detections.
+Existing manual findings and reviewed decisions are retained. Annotation remains
+optional.
+
+An unresolved finding remains applicable to a changed source path even if
+its continuity or snapshot is edited. To review a legitimate scope move,
+explicitly supply the current `--source` ranges for all original paths to
+`resolve`, and record a matching `resolve_finding` ledger decision scoped to
+the target continuity and snapshot. A separate exact grant approval is still
+required. Other reviewed paths may remain in the original scope; all must have
+current digests and explicit scopes.
 
 ## Source ownership and the decision ledger
 
@@ -249,6 +262,9 @@ and `decision_ref`. An optional `aliases` list contains approved strings.
 All ranges must fit inside one parsed section in a discovered source. Only
 `LOCKED` grants may yield evidence; the other recognized statuses remain
 ineligible. A map with no grants yields no evidence.
+Section status overrides must target unique, explicitly identified H2 headings;
+an H1 starts a new section scope. Overrides cannot revive a `SUPERSEDED` or
+`REJECTED` document.
 
 The author-controlled private `.story/ledger.json` is the trust boundary. It
 has `schema_version: "1"` and a `decisions` array. Every decision has a unique
