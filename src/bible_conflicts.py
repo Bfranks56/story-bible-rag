@@ -12,7 +12,6 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import sys
-from urllib.parse import unquote, urlsplit
 import uuid
 
 from src import bible_audit
@@ -254,7 +253,7 @@ def _location(path, digest, start, end=None):
 
 
 def _documents(root, root_fd):
-    inventory = bible_audit.scan(root)
+    inventory = bible_audit.scan(root, comment_aware=True)
     if inventory["inaccessible"]:
         raise ValueError("Collection contains inaccessible paths")
     documents = {}
@@ -281,7 +280,7 @@ def _scope(parsed):
 def _paragraphs(text):
     parsed = read_metadata(text)
     start = len(text.splitlines()) - len(parsed.body.splitlines()) + 1
-    lines = parsed.body.splitlines()
+    _, _, lines = bible_audit._comment_lines_and_boundaries(parsed.body.splitlines(), 0)
     fence = None
     paragraph = []
     for number, line in enumerate(lines + [""], start):
@@ -310,56 +309,13 @@ def _current(source, documents):
     return source["end"] <= len(entry[2].splitlines())
 
 
-def _explicit_anchors(record, text):
-    """Use audit-parsed headings while excluding Markdown comments."""
-    headings = {heading["line"] for heading in record["headings"]}
-    anchors = set()
-    fence = None
-    in_comment = False
-    lines = text.splitlines()
-    body = read_metadata(text).body.splitlines()
-    for number, line in enumerate(body, len(lines) - len(body) + 1):
-        if fence:
-            marker = bible_audit._FENCE.match(line)
-            if marker:
-                run = marker.group(1)
-                if run[0] == fence[0] and len(run) >= fence[1] and not line[marker.end():].strip():
-                    fence = None
-            continue
-        visible = ""
-        remaining = line
-        while remaining:
-            if in_comment:
-                end = remaining.find("-->")
-                if end < 0:
-                    break
-                in_comment = False
-                remaining = remaining[end + 3:]
-            else:
-                start = remaining.find("<!--")
-                if start < 0:
-                    visible += remaining
-                    break
-                visible += remaining[:start]
-                remaining = remaining[start + 4:]
-                in_comment = True
-        marker = bible_audit._FENCE.match(visible)
-        if marker:
-            run = marker.group(1)
-            fence = (run[0], len(run))
-        elif number in headings:
-            match = re.search(r"\{#([a-z0-9._-]+)\}\s*(?:#+\s*)?$", visible)
-            if match:
-                anchors.add(match.group(1))
-    return anchors
-
-
 def _fact_status(source, parsed, text):
     """Apply explicit H2 status overrides to a declaration's entire range."""
     lines = text.splitlines()
     body_start = len(lines) - len(parsed.body.splitlines()) + 1
     if source["start"] < body_start:
         raise ValueError("Fact range must be in the Markdown body")
+    _, _, lines = bible_audit._comment_lines_and_boundaries(lines, body_start - 1)
     current = None
     fence = None
     for number, line in enumerate(lines[body_start - 1:source["end"]], body_start):
@@ -475,16 +431,6 @@ def _scan(root, root_fd, facts, *, all_candidates=False):
                 continue
             if status in _HISTORICAL:
                 continue
-            # Explicit section IDs are not GitHub-generated heading slugs.
-            if link["reason"] == "missing_anchor" and "#" in link["target"]:
-                target_url = urlsplit(link["target"])
-                raw, fragment = unquote(target_url.path), unquote(target_url.fragment)
-                destination = (raw.lstrip("/") if raw.startswith("/")
-                               else str(PurePosixPath(path).parent / raw)) if raw else path
-                destination = os.path.normpath(destination)
-                target = documents.get(destination)
-                if target and target[2] is not None and fragment in _explicit_anchors(target[0], target[2]):
-                    continue
             findings.append(_finding("broken_reference", scope, [], [_location(path, record["sha256"], link["line"])],
                                      "Markdown reference cannot be resolved", link["target"],
                                      basis=_basis({"target": link["target"]})))
@@ -555,7 +501,7 @@ def _merge(existing, detected):
     return sorted(merged.values(), key=lambda item: item["id"])
 
 
-def scan(root):
+def scan(root, *, all_candidates=False):
     """Scan and persist findings; existing manual and reviewed records are retained."""
     with _workspace(root) as (root_fd, story):
         try:
@@ -564,7 +510,7 @@ def scan(root):
             facts_bytes = None
         facts = _declarations(_json(facts_bytes) if facts_bytes is not None else {"schema_version": "1", "facts": []})
         state = _load_findings(story)
-        documents, detected = _scan(root, root_fd, facts)
+        documents, detected = _scan(root, root_fd, facts, all_candidates=all_candidates)
         findings = _merge(state["findings"], detected)
         for item in findings:
             if item["state"] == "reviewed" and any(not _current(s, documents) for s in item["reviewed_sources"]):
@@ -669,7 +615,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("scan")
+    scan_command = commands.add_parser("scan")
+    scan_command.add_argument("--all-candidates", action="store_true",
+                              help="Include every document as a strict-scope candidate.")
     sheet = commands.add_parser("sheet")
     sheet.add_argument("name")
     manual = commands.add_parser("manual")
@@ -686,7 +634,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "scan":
-            result = scan(args.root)
+            result = scan(args.root, all_candidates=args.all_candidates)
             print(json.dumps({"findings": len(result["findings"]), "stale": len(result["stale"]),
                               "open": sum(f["state"] == "open" for f in result["findings"])}))
         elif args.command == "sheet":

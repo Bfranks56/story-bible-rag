@@ -36,6 +36,54 @@ _CATEGORIES = (
 )
 
 
+def _comment_lines_and_boundaries(lines, start):
+    comments, boundaries = set(), set()
+    visible = list(lines)
+    fence = None
+    in_comment = False
+    for index in range(start, len(lines)):
+        text = lines[index].rstrip("\r\n")
+        if in_comment:
+            boundaries.add(index)
+        if not in_comment:
+            marker = _FENCE.match(text)
+            if marker:
+                run = marker.group(1)
+                if fence is None:
+                    fence = (run[0], len(run))
+                elif run[0] == fence[0] and len(run) >= fence[1] and not text[marker.end():].strip():
+                    fence = None
+                continue
+            if fence:
+                continue
+        offset = 0
+        masked = list(text)
+        while offset < len(text):
+            if in_comment:
+                comments.add(index)
+                end = text.find("-->", offset)
+                if end < 0:
+                    masked[offset:] = " " * (len(text) - offset)
+                    break
+                masked[offset:end + 3] = " " * (end + 3 - offset)
+                in_comment = False
+                offset = end + 3
+            else:
+                opening = text.find("<!--", offset)
+                if opening < 0:
+                    break
+                comments.add(index)
+                masked[opening:opening + 4] = " " * 4
+                in_comment = True
+                offset = opening + 4
+        if in_comment:
+            comments.add(index)
+        visible[index] = "".join(masked) + lines[index][len(text):]
+    if in_comment:
+        boundaries.add(len(lines))
+    return comments, boundaries, visible
+
+
 def _classify(path):
     parts = [part.lower() for part in PurePosixPath(path).parts]
     tokens = set(re.findall(r"[a-z0-9]+", " ".join(parts)))
@@ -129,7 +177,7 @@ def _inline_links(line):
         index = end_label + 1
 
 
-def _parse(data, path):
+def _parse(data, path, *, comment_aware=False):
     record = {
         "path": path, "classification": _classify(path),
         "sha256": hashlib.sha256(data).hexdigest(),
@@ -144,6 +192,8 @@ def _parse(data, path):
         return record, [], set()
     lines = text.splitlines()
     keys, declarations, start, diagnostics = _front_matter(lines)
+    if comment_aware:
+        _, _, lines = _comment_lines_and_boundaries(lines, start)
     record["front_matter_keys"] = keys
     record["declarations"] = declarations
     record["diagnostics"] = diagnostics
@@ -201,6 +251,10 @@ def _parse(data, path):
         count = anchor_counts[slug]
         anchors.add(f"{slug}-{count}" if count else slug)
         anchor_counts[slug] += 1
+        if comment_aware:
+            explicit = re.search(r"\s\{#([a-z0-9._-]+)\}$", heading["title"])
+            if explicit:
+                anchors.add(explicit.group(1))
     return record, body, anchors
 
 
@@ -275,7 +329,7 @@ def _unresolved(path, body, files, anchors, unreadable):
         yield {"line": number, "target": target, "reason": reason}
 
 
-def scan(root):
+def scan(root, *, comment_aware=False):
     """Return deterministic inventory records without changing the collection."""
     root_fd = os.open(root, _DIRECTORY_FLAGS)
     records, bodies, anchors, inaccessible, skipped, files = [], {}, {}, [], [], set()
@@ -318,7 +372,7 @@ def scan(root):
                                 if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                                     raise OSError("not a regular file")
                                 data = stream.read()
-                            record, body, heading_anchors = _parse(data, path)
+                            record, body, heading_anchors = _parse(data, path, comment_aware=comment_aware)
                             records.append(record)
                             bodies[path], anchors[path] = body, heading_anchors
                         except OSError as exc:

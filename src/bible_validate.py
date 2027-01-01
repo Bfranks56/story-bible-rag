@@ -5,10 +5,8 @@ from collections import defaultdict
 import hashlib
 import json
 import os
-import posixpath
 import re
 import sys
-from urllib.parse import unquote, urlsplit
 
 from src import bible_audit, bible_conflicts
 from src.bible_format import read_metadata, validate_metadata, validate_supplement_parent
@@ -28,7 +26,7 @@ def validate(root, mode):
         issues.append({"category": category, "code": code, "path": path,
                        "location": location, "message": message})
 
-    inventory = bible_audit.scan(root)
+    inventory = bible_audit.scan(root, comment_aware=True)
     for entry in inventory["inaccessible"]:
         add("input", "unreadable", entry["path"], entry["operation"], entry["error"])
     for entry in inventory["skipped"]:
@@ -136,19 +134,6 @@ def validate(root, mode):
                     for diagnostic in validate_supplement_parent(meta, parent):
                         add("format", diagnostic.code, path, diagnostic.location, diagnostic.remedy)
             for link in record["unresolved_links"]:
-                try:
-                    target = urlsplit(link["target"])
-                except ValueError:
-                    add("format", "broken_markdown_link", path, f"line {link['line']}",
-                        f"{link['reason']}: {link['target']}")
-                    continue
-                raw = unquote(target.path)
-                destination = posixpath.normpath(posixpath.join(
-                    "" if raw.startswith("/") else posixpath.dirname(path), raw.lstrip("/"))) if raw else path
-                other = documents.get(destination)
-                if (link["reason"] == "missing_anchor" and other
-                        and unquote(target.fragment) in bible_conflicts._explicit_anchors(other[0], other[2])):
-                    continue
                 add("format", "broken_markdown_link", path, f"line {link['line']}",
                     f"{link['reason']}: {link['target']}")
 

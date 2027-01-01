@@ -174,6 +174,11 @@ uv run --locked python -m src.bible_conflicts --root PATH scan
 uv run --locked python -m src.bible_conflicts --root PATH sheet review.html
 ```
 
+For the same all-candidates scope used by strict validation, run
+`uv run --locked python -m src.bible_conflicts --root PATH scan --all-candidates`.
+The default scan retains its legacy path classifications. Findings from either
+scan can be reviewed and resolved through the same private workflow.
+
 The create-only HTML sheet lives under `.story/reports/`, displays exact
 digest-bound excerpts side by side and must stay private. A missing target or
 unknown scope has only one available source; it is not silently assigned a

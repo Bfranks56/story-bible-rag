@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import subprocess
 import sys
 
@@ -93,6 +94,45 @@ def test_markdown_links_and_explicit_anchors(collection):
     assert "broken_markdown_link" in codes(bible_validate.validate(root, "strict"))
 
 
+def test_comment_aware_links_match_conflict_scan(collection):
+    root, parent, supplement = collection
+    parent.write_text(parent.read_text() + "<!--\n## Hidden heading\n-->\n### Visible heading\n")
+    supplement.write_text(supplement.read_text()
+                          + "<!-- [Obsolete](missing.md) -->\n"
+                          + "[Visible](../world/parent.md#visible-heading)\n"
+                          + "[Explicit](../world/parent.md#rules)\n")
+    assert run(root, "strict").returncode == 0
+    assert not [f for f in bible_conflicts.scan(root)["findings"] if f["kind"] == "broken_reference"]
+    supplement.write_text(supplement.read_text() + "[Hidden](../world/parent.md#hidden-heading)\n")
+    issues = json.loads(run(root, "strict").stdout)["issues"]
+    assert any(i["code"] == "broken_markdown_link" and "hidden-heading" in i["message"] for i in issues)
+    findings = bible_conflicts.scan(root)["findings"]
+    assert any(f["kind"] == "broken_reference" and f["topic"].endswith("#hidden-heading")
+               for f in findings)
+
+
+def test_commented_heading_cannot_override_fact_status(collection):
+    root, parent, supplement = collection
+    parent.write_text(parent.read_text().replace(
+        "status: DRAFT\n", "status: DRAFT\nsection_statuses: {exceptions: SUPERSEDED}\n").replace(
+        "## Rules {#rules}\n", "## Rules {#rules}\n<!--\n## Fake {#exceptions}\n-->\nParent fact.\n"))
+    supplement.write_text(supplement.read_text().replace("## Scope {#scope}\n",
+                                                        "## Scope {#scope}\nSupplement fact.\n"))
+    facts = []
+    for path, doc_id, text in [(parent, "world.example", "Parent fact."),
+                               (supplement, "supplement.example", "Supplement fact.")]:
+        line = path.read_text().splitlines().index(text) + 1
+        facts.append({"fact_key": "example.owner", "document_id": doc_id,
+                      "continuity": "example.main", "snapshot": "release.1",
+                      "source": {"path": path.relative_to(root).as_posix(),
+                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                                 "start": line, "end": line}, "role": "owner"})
+    (root / ".story").mkdir()
+    (root / ".story/facts.json").write_text(json.dumps({"schema_version": "1", "facts": facts}))
+    assert "competing_owners" in codes(bible_validate.validate(root, "strict"))
+    assert "competing_owners" in {f["kind"] for f in bible_conflicts.scan(root)["findings"]}
+
+
 def test_conflicts_reopen_without_writing_review_state(collection):
     root, parent, supplement = collection
     first = parent.read_text().splitlines().index("## Rules {#rules}") + 1
@@ -147,7 +187,29 @@ def test_strict_detects_conflicts_outside_legacy_path_classes(collection):
                                  "start": line, "end": line}, "role": "owner"})
     (root / ".story").mkdir()
     (root / ".story/facts.json").write_text(json.dumps({"schema_version": "1", "facts": facts}))
-    assert "competing_owners" in codes(bible_validate.validate(root, "strict"))
+    assert run(root, "strict").returncode == 1
+    root_fd = os.open(root, bible_conflicts._DIR)
+    try:
+        _, findings = bible_conflicts._scan(root, root_fd, facts, all_candidates=True)
+    finally:
+        os.close(root_fd)
+    finding = next(f for f in findings if f["kind"] == "competing_owners")
+    assert not any(f["kind"] == "competing_owners" for f in bible_conflicts.scan(root)["findings"])
+    state = root / ".story/conflicts.json"
+    before = state.read_bytes()
+    assert run(root, "strict").returncode == 1
+    assert state.read_bytes() == before
+    subprocess.run([sys.executable, "-m", "src.bible_conflicts", "--root", str(root),
+                    "scan", "--all-candidates"], capture_output=True, text=True, check=True)
+    persisted = json.loads(state.read_text())["findings"]
+    assert any(f["id"] == finding["id"] and f["state"] == "open" for f in persisted)
+    subprocess.run([sys.executable, "-m", "src.bible_conflicts", "--root", str(root),
+                    "resolve", finding["id"], "--decision-ref", "decision.example"],
+                   capture_output=True, text=True, check=True)
+    before = state.read_bytes()
+    result = run(root, "strict")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert state.read_bytes() == before
 
 
 def test_unreadable_inputs_fail_both_modes(collection):
