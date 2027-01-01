@@ -2,14 +2,20 @@
 Ingestion system - loads story bible files into vector database
 """
 
+import argparse
 import os
-import glob
-import json
+from pathlib import Path
+import sys
 import time
 import faiss
 import numpy as np
 import pickle
-from openai_client import get_openai_client
+if __package__:
+    from .openai_client import get_openai_client
+    from .sources import discover, open_candidate
+else:
+    from openai_client import get_openai_client
+    from sources import discover, open_candidate
 
 def create_faiss_index(sections):
     """Create FAISS index from sections with embeddings"""
@@ -84,21 +90,20 @@ def get_embeddings_batch(texts, model="text-embedding-3-small"):
 
 
 
-def parse_all_bible_files():
-    """Parse all markdown files in the bible_content directory"""
+def parse_all_bible_files(root="bible_content"):
+    """Parse discovered candidates; these are not approved canon."""
     all_sections = []
-
-    # Find all .md files in subdirectories
-    pattern = "bible_content/**/*.md"
-    files = glob.glob(pattern, recursive=True)
+    files = discover(root).paths
 
     print(f"Found {len(files)} files to process")
 
-    for file_path in files:
+    for relative_path in files:
+        file_path = str(Path(root) / relative_path)
         # Extract category from folder structure
         category = os.path.dirname(file_path).split('/')[-1]
 
-        sections = parse_markdown_file(file_path)
+        with open_candidate(root, relative_path) as source:
+            sections = parse_markdown_file(file_path, source=source)
 
         # Add category metadata to each section
         for section in sections:
@@ -110,11 +115,14 @@ def parse_all_bible_files():
     return all_sections
 
 
-def parse_markdown_file(file_path, get_embeds=False):
+def parse_markdown_file(file_path, get_embeds=False, *, source=None):
     # print(f"Parsing {file_path}")
 
-    with open(file_path, 'r', encoding='utf-8') as file:
-        content = file.read()
+    if source is None:
+        with open(file_path, 'r', encoding='utf-8') as file:
+            content = file.read()
+    else:
+        content = source.read()
 
     sections = []
     lines = content.split('\n')
@@ -177,22 +185,27 @@ def parse_markdown_file(file_path, get_embeds=False):
 #         print("OpenAI API key configured")
 #     else:
 #         print('OpenAI API key not found in .env file')
-def main():
-    print("Story Bible Ingestion System")
-    print("Environment Loaded")
-    
-    # Test with just Nerina file first
-    # nerina_file = "bible_content/characters/Character_Bible_NERINA_v1.10.1_LOCKED.md"
-    all_files = glob.glob("bible_content/**/*.md", recursive=True)
-
-    story_files = [f for f in all_files if "/drafts/" not in f]
-
-    print(f"Found {len(story_files)} story bible files")
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Legacy ingestion; not approved canon indexing.")
+    parser.add_argument("--root", default="bible_content", help="Private source collection root")
+    args = parser.parse_args(argv)
+    print("Legacy ingestion: candidates are not approved canon.")
+    try:
+        result = discover(args.root)
+    except OSError as exc:
+        print(f"Source discovery failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"Found {len(result.paths)} candidate files; exclusions: {result.exclusions}")
+    if not result.paths:
+        print("No eligible source candidates found.", file=sys.stderr)
+        return 1
     
     all_sections = []
-    for filepath in story_files:
+    for relative_path in result.paths:
+        filepath = str(Path(args.root) / relative_path)
         print(f"Processing: {filepath}")
-        sections = parse_markdown_file(filepath, get_embeds=True)
+        with open_candidate(args.root, relative_path) as source:
+            sections = parse_markdown_file(filepath, get_embeds=True, source=source)
         all_sections.extend(sections)
         print(f" -> {len(sections)} sections")
 
@@ -205,6 +218,7 @@ def main():
     save_index_and_metadata(index, metadata)
 
     print("FAISS index created and saved successfully!")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
