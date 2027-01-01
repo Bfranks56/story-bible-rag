@@ -210,6 +210,12 @@ unchanged kind, scope, keys, source ranges/digests, reason and relevant
 declaration basis; rescans retain
 both manual and automatic findings rather than interpreting disappearance as
 resolution.
+Broken-reference IDs include the declared target. Findings saved by an earlier
+scan without target-specific IDs remain in the record; a rescan may add new,
+independently reviewable findings for those targets rather than transferring a
+previous decision automatically. Explicit fact references lacking an active
+owner in the same continuity and snapshot are review findings; historical or
+out-of-scope owners do not satisfy them.
 
 **P1.3 exclusion contract:** validate the entire findings schema, all decision
 references against the actual ledger, current source digests and reviewed

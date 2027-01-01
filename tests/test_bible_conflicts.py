@@ -238,3 +238,99 @@ def test_invalid_record_types_and_cross_section_ranges_are_rejected(tmp_path):
     declare(tmp_path, [entry])
     with pytest.raises(ValueError, match="section heading"):
         conflicts.scan(tmp_path)
+
+
+def test_distinct_broken_references_on_same_lines_survive_rescans(tmp_path):
+    document(tmp_path, "one.md", "pilot.one",
+             "[A](missing-a.md) [B](missing-b.md)",
+             extra="links:\n  - missing.one\n  - missing.two\n")
+    result = conflicts.scan(tmp_path)
+    findings = [item for item in result["findings"] if item["kind"] == "broken_reference"]
+    assert {item["topic"] for item in findings} == {
+        "missing.one", "missing.two", "missing-a.md", "missing-b.md",
+    }
+    assert len({item["id"] for item in findings}) == 4
+    assert all(item["state"] == "open" for item in findings)
+    assert conflicts.scan(tmp_path) == result
+
+
+def test_same_document_explicit_values_are_compared_without_duplicate_conflicts(tmp_path):
+    path = document(tmp_path, "one.md", "pilot.one",
+                    "Two short flashes.\nThree long flashes.")
+    first = fact(tmp_path, path, "pilot.one", "two-short")
+    first["source"]["start"] -= 1
+    first["source"]["end"] -= 1
+    second = fact(tmp_path, path, "pilot.one", "three-long")
+    declare(tmp_path, [first, first.copy()])
+    assert "inconsistent_values" not in kinds(conflicts.scan(tmp_path))
+    declare(tmp_path, [first, first.copy(), second])
+    result = conflicts.scan(tmp_path)
+    findings = [item for item in result["findings"] if item["kind"] == "inconsistent_values"]
+    assert len(findings) == 1
+    assert findings[0]["sources"] == [first["source"], second["source"]]
+    assert findings[0]["fact_keys"] == ["pilot.ves.signal"]
+    assert "competing_owners" not in kinds(result)
+    assert conflicts.scan(tmp_path) == result
+
+
+def test_existing_broken_reference_remains_open_after_identity_change(tmp_path):
+    document(tmp_path, "one.md", "pilot.one", "Details.", extra="links:\n  - missing.one\n")
+    initial = conflicts.scan(tmp_path)
+    original = next(item for item in initial["findings"] if item["kind"] == "broken_reference")
+    legacy = conflicts._finding(original["kind"], original["scope"], original["fact_keys"],
+                                original["sources"], original["reason"], original["topic"])
+    state_path = tmp_path / ".story/conflicts.json"
+    state = json.loads(state_path.read_text())
+    state["findings"] = [legacy]
+    state_path.write_text(json.dumps(state))
+    result = conflicts.scan(tmp_path)
+    found = [item for item in result["findings"] if item["kind"] == "broken_reference"]
+    assert {item["id"] for item in found} == {legacy["id"], original["id"]}
+    assert all(item["state"] == "open" for item in found)
+
+
+@pytest.mark.parametrize("owner_scope", ["missing", "historical", "historical_section", "continuity", "snapshot", "active"])
+def test_explicit_fact_reference_requires_matching_active_owner(tmp_path, owner_scope):
+    ref = document(tmp_path, "reference.md", "pilot.ref", "See the owner's signal.")
+    reference = fact(tmp_path, ref, "pilot.ref", None, role="reference")
+    entries = [reference]
+    if owner_scope != "missing":
+        owner = document(
+            tmp_path, "owner.md", "pilot.owner", "Signal details.",
+            status="SUPERSEDED" if owner_scope == "historical" else "LOCKED",
+            continuity="example.other" if owner_scope == "continuity" else "example.main",
+            snapshot="release.2" if owner_scope == "snapshot" else "release.1",
+            extra="section_statuses:\n  signal: SUPERSEDED\n" if owner_scope == "historical_section" else "",
+        )
+        claim = fact(tmp_path, owner, "pilot.owner", "two-short")
+        if owner_scope == "continuity":
+            claim["continuity"] = "example.other"
+        if owner_scope == "snapshot":
+            claim["snapshot"] = "release.2"
+        entries.append(claim)
+    declare(tmp_path, entries)
+    result = conflicts.scan(tmp_path)
+    missing = [item for item in result["findings"]
+               if item["reason"] == "Fact reference has no active owner in scope"]
+    if owner_scope == "active":
+        assert not missing
+    else:
+        assert len(missing) == 1
+        assert missing[0]["fact_keys"] == ["pilot.ves.signal"]
+        assert missing[0]["sources"] == [reference["source"]]
+        assert missing[0]["state"] == "open"
+    assert conflicts.scan(tmp_path) == result
+
+
+def test_explicit_anchor_uses_parsed_headings_not_code_or_prose(tmp_path):
+    document(tmp_path, "owner.md", "pilot.owner",
+             "A note with {#fake-prose}\n\n```\n## Fake {#fake-code}\n```\n"
+             "<!--\n## Hidden {#fake-comment}\n-->\n"
+             "## Actual {#actual}\nSynthetic details.")
+    document(tmp_path, "reference.md", "pilot.ref",
+             "[Code](owner.md#fake-code) [Prose](owner.md#fake-prose) "
+             "[Hidden](owner.md#fake-comment) [Actual](owner.md#actual) [Signal](owner.md#signal)")
+    result = conflicts.scan(tmp_path)
+    targets = {item["topic"] for item in result["findings"]
+               if item["kind"] == "broken_reference"}
+    assert targets == {"owner.md#fake-code", "owner.md#fake-prose", "owner.md#fake-comment"}

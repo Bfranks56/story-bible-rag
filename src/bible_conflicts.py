@@ -307,6 +307,50 @@ def _current(source, documents):
     return source["end"] <= len(entry[2].splitlines())
 
 
+def _explicit_anchors(record, text):
+    """Use audit-parsed headings while excluding Markdown comments."""
+    headings = {heading["line"] for heading in record["headings"]}
+    anchors = set()
+    fence = None
+    in_comment = False
+    lines = text.splitlines()
+    body = read_metadata(text).body.splitlines()
+    for number, line in enumerate(body, len(lines) - len(body) + 1):
+        if fence:
+            marker = bible_audit._FENCE.match(line)
+            if marker:
+                run = marker.group(1)
+                if run[0] == fence[0] and len(run) >= fence[1] and not line[marker.end():].strip():
+                    fence = None
+            continue
+        visible = ""
+        remaining = line
+        while remaining:
+            if in_comment:
+                end = remaining.find("-->")
+                if end < 0:
+                    break
+                in_comment = False
+                remaining = remaining[end + 3:]
+            else:
+                start = remaining.find("<!--")
+                if start < 0:
+                    visible += remaining
+                    break
+                visible += remaining[:start]
+                remaining = remaining[start + 4:]
+                in_comment = True
+        marker = bible_audit._FENCE.match(visible)
+        if marker:
+            run = marker.group(1)
+            fence = (run[0], len(run))
+        elif number in headings:
+            match = re.search(r"\{#([a-z0-9._-]+)\}\s*(?:#+\s*)?$", visible)
+            if match:
+                anchors.add(match.group(1))
+    return anchors
+
+
 def _fact_status(source, parsed, text):
     """Apply explicit H2 status overrides to a declaration's entire range."""
     lines = text.splitlines()
@@ -416,7 +460,8 @@ def _scan(root, root_fd, facts):
             matches = groups.get((scope["continuity"], scope["snapshot"], target), [])
             if not matches:
                 findings.append(_finding("broken_reference", scope, [], [_location(path, record["sha256"], 1)],
-                                         "Document reference has no active target in scope", target))
+                                         "Document reference has no active target in scope", target,
+                                         basis=_basis({"target": target})))
         for link in record["unresolved_links"]:
             link_loc = _location(path, record["sha256"], link["line"])
             try:
@@ -435,13 +480,15 @@ def _scan(root, root_fd, facts):
                                else str(PurePosixPath(path).parent / raw)) if raw else path
                 destination = os.path.normpath(destination)
                 target = documents.get(destination)
-                if target and target[2] and re.search(r"\{#" + re.escape(fragment) + r"\}\s*$", target[2], re.MULTILINE):
+                if target and target[2] is not None and fragment in _explicit_anchors(target[0], target[2]):
                     continue
             findings.append(_finding("broken_reference", scope, [], [_location(path, record["sha256"], link["line"])],
-                                     "Markdown reference cannot be resolved", link["target"]))
+                                     "Markdown reference cannot be resolved", link["target"],
+                                     basis=_basis({"target": link["target"]})))
 
     owners = defaultdict(list)
     old_owners = defaultdict(list)
+    references = defaultdict(list)
     for fact in facts:
         source = fact["source"]
         if not _current(source, documents):
@@ -464,17 +511,26 @@ def _scan(root, root_fd, facts):
                 owners[group].append(fact)
             elif source["path"] in historical or section_status in _HISTORICAL:
                 old_owners[group].append(fact)
+        elif source["path"] in active and section_status in _ACTIVE:
+            references[(fact["continuity"], fact["snapshot"], fact["fact_key"])].append(fact)
+
+    for (continuity, snapshot, key), claims in references.items():
+        if not owners[(continuity, snapshot, key)]:
+            for claim in claims:
+                findings.append(_finding("broken_reference", {"continuity": continuity, "snapshot": snapshot},
+                                         [key], [claim["source"]],
+                                         "Fact reference has no active owner in scope", key,
+                                         basis=_basis(claim)))
 
     for (continuity, snapshot, key), claims in owners.items():
         scope = {"continuity": continuity, "snapshot": snapshot}
         for index, left in enumerate(claims):
             for right in claims[index + 1:]:
-                if left["source"]["path"] == right["source"]["path"]:
-                    continue
                 sources = [left["source"], right["source"]]
                 basis = _basis(left, right)
-                findings.append(_finding("competing_owners", scope, [key], sources,
-                                         "Multiple active documents claim ownership", key, basis=basis))
+                if left["source"]["path"] != right["source"]["path"]:
+                    findings.append(_finding("competing_owners", scope, [key], sources,
+                                             "Multiple active documents claim ownership", key, basis=basis))
                 a, b = left.get("value"), right.get("value")
                 if a and b and a["domain"] == b["domain"] and a["item"] != b["item"]:
                     findings.append(_finding("inconsistent_values", scope, [key], sources,
