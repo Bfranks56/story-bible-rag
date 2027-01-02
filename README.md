@@ -63,10 +63,11 @@ uv run --locked python -m src.evidence --root PATH --strategy full --question "W
 
 The packet contains all eligible approved excerpts, not a relevance ranking or
 an answerability judgment. Citations identify source ranges, not proof that a
-claim is supported. Coverage can be incomplete, and an empty approved set
-produces an abstention. A missing, invalid, or stale map is an error. Packet
-output can contain private text and paths; keep it within your chosen privacy
-boundary. No file is written.
+claim is supported. The question and excerpts are fenced separately to keep
+their Markdown from changing the packet's structure. Coverage can be incomplete,
+and an empty approved set produces an abstention. A missing, invalid, or stale
+map is an error. Packet output can contain private text and paths; keep it within
+your chosen privacy boundary. No file is written.
 
 `--max-chars N` sets the ceiling (default 100,000 Unicode characters, including
 the packet's final newline). If the complete packet exceeds it, the command

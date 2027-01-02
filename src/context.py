@@ -1,6 +1,8 @@
 """Render approved evidence without deciding whether it answers a question."""
 
 from dataclasses import dataclass
+from html import escape
+import re
 
 from src.canon import Canon
 
@@ -18,7 +20,15 @@ class Packet:
 
 
 def _cell(value):
+    value = escape(value, quote=False)
     return value.replace("\\", "\\\\").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
+def _fenced(text):
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    separator = "" if text.endswith("\n") else "\n"
+    return f"{fence}\n{text}{separator}{fence}\n\n"
 
 
 def full_context(canon: Canon, question: str, max_chars: int = DEFAULT_MAX_CHARS) -> Packet:
@@ -33,7 +43,8 @@ def full_context(canon: Canon, question: str, max_chars: int = DEFAULT_MAX_CHARS
     exclusions = ", ".join(f"{key}={value}" for key, value in sorted(canon.exclusions.items()))
     parts = [
         "# Approved evidence packet\n\n",
-        f"Question: {question}\n",
+        "Question:\n\n",
+        _fenced(question),
         f"Continuity: {canon.continuity}\n",
         f"Snapshot: {canon.snapshot}\n\n",
         "Coverage warning: Approved sources may be incomplete; absence from this packet "
@@ -49,10 +60,8 @@ def full_context(canon: Canon, question: str, max_chars: int = DEFAULT_MAX_CHARS
     else:
         parts.append("## Approved excerpts\n\n")
         for item in evidence:
-            parts.append(f"[{item.citation_id}]\n{item.body}")
-            if not item.body.endswith("\n"):
-                parts.append("\n")
-            parts.append("\n")
+            parts.append(f"[{item.citation_id}]\n\n")
+            parts.append(_fenced(item.body))
         parts.append("## Source table\n\n| Citation ID | Path | Heading | Lines |\n"
                      "| --- | --- | --- | --- |\n")
         for item in evidence:
