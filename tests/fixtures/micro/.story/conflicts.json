@@ -1,0 +1,150 @@
+{
+  "schema_version": "1",
+  "findings": [
+    {
+      "kind": "unknown_scope",
+      "scope": {},
+      "fact_keys": [],
+      "sources": [
+        {
+          "path": "story/pier.md",
+          "sha256": "7cca18e50b52dd9e24c5e9c20d0725e1714e5151a215b5ce1cb448090ac50a84",
+          "start": 1,
+          "end": 1
+        }
+      ],
+      "reason": "Metadata or scope is incomplete or invalid",
+      "topic": "unresolved",
+      "origin": "automatic",
+      "basis": null,
+      "state": "reviewed",
+      "decision_ref": "review.scene.pier.event",
+      "reviewed_sources": [
+        {
+          "path": "story/pier.md",
+          "sha256": "7cca18e50b52dd9e24c5e9c20d0725e1714e5151a215b5ce1cb448090ac50a84",
+          "start": 3,
+          "end": 3
+        }
+      ],
+      "decision_history": [],
+      "id": "7aea5e5ffc0180bfbbebb7feeb257a0d9b762db6f6f409d758b4ae0322cb689e"
+    },
+    {
+      "kind": "unknown_scope",
+      "scope": {},
+      "fact_keys": [],
+      "sources": [
+        {
+          "path": "characters/ves.md",
+          "sha256": "3b502ae5bba4ccd36811e8a38e9cf500380c7b0fc2db484bc6b0116065d78be0",
+          "start": 1,
+          "end": 1
+        }
+      ],
+      "reason": "Metadata or scope is incomplete or invalid",
+      "topic": "unresolved",
+      "origin": "automatic",
+      "basis": null,
+      "state": "reviewed",
+      "decision_ref": "review.pilot.ves.signal",
+      "reviewed_sources": [
+        {
+          "path": "characters/ves.md",
+          "sha256": "3b502ae5bba4ccd36811e8a38e9cf500380c7b0fc2db484bc6b0116065d78be0",
+          "start": 6,
+          "end": 6
+        }
+      ],
+      "decision_history": [],
+      "id": "8e12351381e0ffe888a11cd3e50595b1a108476a7762d5bc39edd9446f473f1a"
+    },
+    {
+      "kind": "unknown_scope",
+      "scope": {},
+      "fact_keys": [],
+      "sources": [
+        {
+          "path": "characters/archive/ves_LOCKED.md",
+          "sha256": "7f21af82ea6836d080f4de7ffe95ef36adbd17b892369bd5ded18c6a2b653589",
+          "start": 1,
+          "end": 1
+        }
+      ],
+      "reason": "Metadata or scope is incomplete or invalid",
+      "topic": "unresolved",
+      "origin": "automatic",
+      "basis": null,
+      "state": "open",
+      "decision_ref": null,
+      "reviewed_sources": null,
+      "decision_history": [],
+      "id": "a7adf9960a03ece713f67094e13abc671d26a13a6950e7438f190a263649e7fc"
+    },
+    {
+      "kind": "unknown_scope",
+      "scope": {},
+      "fact_keys": [],
+      "sources": [
+        {
+          "path": "world/kite.md",
+          "sha256": "da4c88ec69c8e496bdd302be42b87a2660c3236205f6b0a8817f0bbba6f3ed46",
+          "start": 1,
+          "end": 1
+        }
+      ],
+      "reason": "Metadata or scope is incomplete or invalid",
+      "topic": "unresolved",
+      "origin": "automatic",
+      "basis": null,
+      "state": "reviewed",
+      "decision_ref": "review.relay.kite.origin",
+      "reviewed_sources": [
+        {
+          "path": "world/kite.md",
+          "sha256": "da4c88ec69c8e496bdd302be42b87a2660c3236205f6b0a8817f0bbba6f3ed46",
+          "start": 3,
+          "end": 3
+        }
+      ],
+      "decision_history": [],
+      "id": "ca7695e76085280e758e69d02e54b0792fc95ee0db8f5ffd3f001c198192e022"
+    },
+    {
+      "kind": "unknown_scope",
+      "scope": {
+        "continuity": "alternate"
+      },
+      "fact_keys": [],
+      "sources": [
+        {
+          "path": "characters/alternate/ves.md",
+          "sha256": "9f8e89ce52a0d15b2d2579d4c2f496dcbe97e02f8ac68ad59468acd38aaaec69",
+          "start": 1,
+          "end": 1
+        }
+      ],
+      "reason": "Metadata or scope is incomplete or invalid",
+      "topic": "unresolved",
+      "origin": "automatic",
+      "basis": null,
+      "state": "open",
+      "decision_ref": null,
+      "reviewed_sources": null,
+      "decision_history": [],
+      "id": "da5e0742bdd9e9bfda5e3f938b05e7d7d84e97c70c87f7ababc8df9ecccc0c01"
+    }
+  ],
+  "scan_state": {
+    "facts_sha256": null,
+    "sources": {
+      "characters/alternate/ves.md": "9f8e89ce52a0d15b2d2579d4c2f496dcbe97e02f8ac68ad59468acd38aaaec69",
+      "characters/archive/ves_LOCKED.md": "7f21af82ea6836d080f4de7ffe95ef36adbd17b892369bd5ded18c6a2b653589",
+      "characters/drafts/ves.md": "911288eba9a0c1f1a395389a4cb4dc845cce508550ee91b758df2c518cc61fc3",
+      "characters/exercises/ves.md": "5a45d2c1da9390b6c880f0bfa59a2d9c07395bb30f37c2fc69c4125cae15c11e",
+      "characters/ves.md": "3b502ae5bba4ccd36811e8a38e9cf500380c7b0fc2db484bc6b0116065d78be0",
+      "story/pier.md": "7cca18e50b52dd9e24c5e9c20d0725e1714e5151a215b5ce1cb448090ac50a84",
+      "world/kite.md": "da4c88ec69c8e496bdd302be42b87a2660c3236205f6b0a8817f0bbba6f3ed46"
+    }
+  }
+}

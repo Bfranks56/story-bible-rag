@@ -111,7 +111,7 @@ def test_non_locked_grants_are_never_evidence(tmp_path, status):
 
 def test_unmapped_old_locked_and_draft_cannot_be_cited(tmp_path):
     tmp_path = tmp_path / "collection"
-    shutil.copytree(MICRO, tmp_path, dirs_exist_ok=True)
+    shutil.copytree(MICRO, tmp_path, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".story"))
     path = tmp_path / "characters/ves.md"
     data = path.read_bytes()
     g = {"fact_key": "pilot.ves.signal", "owner_id": "pilot.ves",
