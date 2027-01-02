@@ -112,7 +112,7 @@ def write_review(root, review_file, result):
     if (len(parts) < 2 or parts[0] != ".story"
             or any(part in {"", ".", ".."} for part in parts)):
         raise ValueError("Review file must be under the workspace .story directory")
-    if len(parts) == 2 and parts[1] in {"source-map.json", "ledger.json", "conflicts.json", "facts.json"}:
+    if len(parts) == 2 and parts[1].casefold() in {"source-map.json", "ledger.json", "conflicts.json", "facts.json"}:
         raise ValueError("Review file cannot be a workspace control file")
     data = json.dumps({"kind": "unapproved_review_candidates", "candidates": result["unassigned"]},
                       ensure_ascii=False, indent=2).encode("utf-8") + b"\n"

@@ -146,6 +146,29 @@ def test_rejects_outside_and_control_paths(tmp_path, target):
     assert not (tmp_path / "outside.json").exists()
 
 
+@pytest.mark.parametrize("filename", [
+    "Source-Map.JSON", "Ledger.JsOn", "CONFLICTS.json", "Facts.JSON",
+])
+def test_rejects_mixed_case_controls_even_when_absent(tmp_path, capsys, filename):
+    root = tmp_path / "collection"
+    root.mkdir()
+    story = root / ".story"
+    story.mkdir()
+    assert inventory.main(["--root", str(root), "--review-file", f".story/{filename}"]) == 2
+    assert "workspace control file" in capsys.readouterr().err
+    assert list(story.iterdir()) == []
+    for name in ("source-map.json", "ledger.json", "conflicts.json", "facts.json", filename):
+        assert not (story / name).exists()
+
+
+def test_review_exports_keep_non_control_names_available(tmp_path):
+    root = tmp_path / "collection"
+    (root / ".story" / "reviews").mkdir(parents=True)
+    for path in (".story/Source-Map-review.JSON", ".story/reviews/Source-Map.JSON"):
+        inventory.write_review(root, path, {"unassigned": []})
+        assert json.loads((root / path).read_text())["kind"] == "unapproved_review_candidates"
+
+
 def test_review_destination_does_not_follow_symlinks(tmp_path):
     root = tmp_path / "collection"
     root.mkdir()
