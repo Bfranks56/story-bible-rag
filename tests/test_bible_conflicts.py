@@ -215,6 +215,32 @@ def test_historical_section_override_is_not_a_current_conflict(tmp_path):
     assert "repeated_passage" not in kinds(result)
 
 
+def test_status_scope_uses_real_headings_and_rejects_orphan_overrides(tmp_path):
+    path = document(tmp_path, "one.md", "pilot.one", "Text.\n```\n# Fake\n```\n<!--\n# Hidden\n-->",
+                    status="DRAFT", extra="section_statuses:\n  signal: LOCKED\n")
+    text = path.read_text()
+    parsed = conflicts.read_metadata(text)
+    last_line = len(text.splitlines())
+    assert conflicts._fact_status({"start": last_line, "end": last_line}, parsed, text) == "LOCKED"
+    text += "\n# Actual\nOther body.\n"
+    with pytest.raises(ValueError, match="identifiable section"):
+        conflicts._fact_status({"start": last_line + 3, "end": last_line + 3},
+                               conflicts.read_metadata(text), text)
+    orphan = text.replace("  signal: LOCKED", "  missing: LOCKED")
+    with pytest.raises(ValueError, match="unique H2"):
+        conflicts._fact_status({"start": last_line, "end": last_line},
+                               conflicts.read_metadata(orphan), orphan)
+
+
+@pytest.mark.parametrize("status", ["SUPERSEDED", "REJECTED"])
+def test_historical_document_remains_historical_with_locked_override(tmp_path, status):
+    path = document(tmp_path, "one.md", "pilot.one", "Text.", status=status,
+                    extra="section_statuses:\n  signal: LOCKED\n")
+    text = path.read_text()
+    line = len(text.splitlines())
+    assert conflicts._fact_status({"start": line, "end": line}, conflicts.read_metadata(text), text) == status
+
+
 def test_cli_counts_only_and_private_html_escapes_text(tmp_path):
     first = document(tmp_path, "one.md", "pilot.one", "<script>alert(1)</script>")
     second = document(tmp_path, "two.md", "pilot.two", "Another signal.")
