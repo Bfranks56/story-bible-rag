@@ -23,7 +23,7 @@ def files(root):
 
 def test_missing_map_inventory_and_create_only_sheet(tmp_path, capsys):
     root = tmp_path / "collection"
-    shutil.copytree(MICRO, root)
+    shutil.copytree(MICRO, root, ignore=shutil.ignore_patterns(".story"))
     unversioned = root / "story/note.md"
     unversioned.write_text("# Note\nA synthetic note.\n", encoding="utf-8")
     original = files(root)
@@ -109,7 +109,7 @@ def test_withheld_grant_remains_reviewable(tmp_path):
 
 def test_module_cli_on_synthetic_workspace(tmp_path):
     root = tmp_path / "collection"
-    shutil.copytree(MICRO, root)
+    shutil.copytree(MICRO, root, ignore=shutil.ignore_patterns(".story"))
     (root / "story/note.md").write_text("# Note\nSynthetic text.\n")
     completed = subprocess.run(
         [sys.executable, "-m", "src.inventory", "--root", str(root),

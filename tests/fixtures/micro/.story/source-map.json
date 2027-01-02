@@ -1,0 +1,37 @@
+{
+  "schema_version": "1",
+  "continuity": "example.main",
+  "snapshot": "release.1",
+  "grants": [
+    {
+      "fact_key": "pilot.ves.signal",
+      "owner_id": "pilot.ves",
+      "path": "characters/ves.md",
+      "sha256": "3b502ae5bba4ccd36811e8a38e9cf500380c7b0fc2db484bc6b0116065d78be0",
+      "start": 6,
+      "end": 6,
+      "status": "LOCKED",
+      "decision_ref": "decision.signal"
+    },
+    {
+      "fact_key": "scene.pier.event",
+      "owner_id": "scene.pier",
+      "path": "story/pier.md",
+      "sha256": "7cca18e50b52dd9e24c5e9c20d0725e1714e5151a215b5ce1cb448090ac50a84",
+      "start": 3,
+      "end": 3,
+      "status": "LOCKED",
+      "decision_ref": "decision.pier"
+    },
+    {
+      "fact_key": "relay.kite.origin",
+      "owner_id": "relay.kite",
+      "path": "world/kite.md",
+      "sha256": "da4c88ec69c8e496bdd302be42b87a2660c3236205f6b0a8817f0bbba6f3ed46",
+      "start": 3,
+      "end": 3,
+      "status": "LOCKED",
+      "decision_ref": "decision.kite"
+    }
+  ]
+}

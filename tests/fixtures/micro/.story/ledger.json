@@ -1,0 +1,113 @@
+{
+  "schema_version": "1",
+  "decisions": [
+    {
+      "id": "decision.signal",
+      "continuity": "example.main",
+      "snapshot": "release.1",
+      "actor": "author",
+      "timestamp": "2027-01-01T00:00:00Z",
+      "reason": "Synthetic review",
+      "kind": "approve_grant",
+      "grant": {
+        "fact_key": "pilot.ves.signal",
+        "owner_id": "pilot.ves",
+        "path": "characters/ves.md",
+        "sha256": "3b502ae5bba4ccd36811e8a38e9cf500380c7b0fc2db484bc6b0116065d78be0",
+        "start": 6,
+        "end": 6,
+        "status": "LOCKED"
+      }
+    },
+    {
+      "id": "decision.pier",
+      "continuity": "example.main",
+      "snapshot": "release.1",
+      "actor": "author",
+      "timestamp": "2027-01-01T00:00:00Z",
+      "reason": "Synthetic review",
+      "kind": "approve_grant",
+      "grant": {
+        "fact_key": "scene.pier.event",
+        "owner_id": "scene.pier",
+        "path": "story/pier.md",
+        "sha256": "7cca18e50b52dd9e24c5e9c20d0725e1714e5151a215b5ce1cb448090ac50a84",
+        "start": 3,
+        "end": 3,
+        "status": "LOCKED"
+      }
+    },
+    {
+      "id": "decision.kite",
+      "continuity": "example.main",
+      "snapshot": "release.1",
+      "actor": "author",
+      "timestamp": "2027-01-01T00:00:00Z",
+      "reason": "Synthetic review",
+      "kind": "approve_grant",
+      "grant": {
+        "fact_key": "relay.kite.origin",
+        "owner_id": "relay.kite",
+        "path": "world/kite.md",
+        "sha256": "da4c88ec69c8e496bdd302be42b87a2660c3236205f6b0a8817f0bbba6f3ed46",
+        "start": 3,
+        "end": 3,
+        "status": "LOCKED"
+      }
+    },
+    {
+      "id": "review.pilot.ves.signal",
+      "continuity": "example.main",
+      "snapshot": "release.1",
+      "actor": "author",
+      "timestamp": "2027-01-01T00:00:00Z",
+      "reason": "Synthetic review",
+      "kind": "resolve_finding",
+      "finding_id": "8e12351381e0ffe888a11cd3e50595b1a108476a7762d5bc39edd9446f473f1a",
+      "reviewed_sources": [
+        {
+          "path": "characters/ves.md",
+          "sha256": "3b502ae5bba4ccd36811e8a38e9cf500380c7b0fc2db484bc6b0116065d78be0",
+          "start": 6,
+          "end": 6
+        }
+      ]
+    },
+    {
+      "id": "review.scene.pier.event",
+      "continuity": "example.main",
+      "snapshot": "release.1",
+      "actor": "author",
+      "timestamp": "2027-01-01T00:00:00Z",
+      "reason": "Synthetic review",
+      "kind": "resolve_finding",
+      "finding_id": "7aea5e5ffc0180bfbbebb7feeb257a0d9b762db6f6f409d758b4ae0322cb689e",
+      "reviewed_sources": [
+        {
+          "path": "story/pier.md",
+          "sha256": "7cca18e50b52dd9e24c5e9c20d0725e1714e5151a215b5ce1cb448090ac50a84",
+          "start": 3,
+          "end": 3
+        }
+      ]
+    },
+    {
+      "id": "review.relay.kite.origin",
+      "continuity": "example.main",
+      "snapshot": "release.1",
+      "actor": "author",
+      "timestamp": "2027-01-01T00:00:00Z",
+      "reason": "Synthetic review",
+      "kind": "resolve_finding",
+      "finding_id": "ca7695e76085280e758e69d02e54b0792fc95ee0db8f5ffd3f001c198192e022",
+      "reviewed_sources": [
+        {
+          "path": "world/kite.md",
+          "sha256": "da4c88ec69c8e496bdd302be42b87a2660c3236205f6b0a8817f0bbba6f3ed46",
+          "start": 3,
+          "end": 3
+        }
+      ]
+    }
+  ]
+}

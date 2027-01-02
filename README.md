@@ -53,6 +53,27 @@ approval alone does not release a withheld range. Leave all other candidates
 out of the map and rerun the inventory. No filename or candidate sheet is an
 approval; editing these author-controlled records is a separate manual action.
 
+## Approved evidence packet
+
+Export the complete approved evidence for a question without a model or index:
+
+```sh
+uv run --locked python -m src.evidence --root PATH --strategy full --question "What does the signal mean?"
+```
+
+The packet contains all eligible approved excerpts, not a relevance ranking or
+an answerability judgment. Citations identify source ranges, not proof that a
+claim is supported. The question and excerpts are fenced separately to keep
+their Markdown from changing the packet's structure. Coverage can be incomplete,
+and an empty approved set produces an abstention. A missing, invalid, or stale
+map is an error. Packet output can contain private text and paths; keep it within
+your chosen privacy boundary. No file is written.
+
+`--max-chars N` sets the ceiling (default 100,000 Unicode characters, including
+the packet's final newline). If the complete packet exceeds it, the command
+returns exit code 1 and JSON counts with status `over_budget` instead of a
+truncated packet. Configuration errors return exit code 2.
+
 An intelligent story development assistant that combines Retrieval-Augmented Generation (RAG) with web research to support creative collaboration on the Black Horizon / Paint It Black series. Evolved from a simple RAG system into a full AI collaborator that maintains canon fidelity while providing research-augmented creative support.
 
 ## Problem Solved
