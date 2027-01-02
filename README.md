@@ -19,6 +19,40 @@ paths and potentially private details; keep it private. The checks do not
 establish canon approval or prove narrative consistency. See
 [the bible format](docs/BIBLE_FORMAT.md) for the contract and conflict review.
 
+## Local review inventory
+
+Inventory discovered candidates without modifying the collection:
+
+```sh
+uv run --locked python -m src.inventory --root PATH
+uv run --locked python -m src.inventory --root PATH --review-file .story/candidates.json
+```
+
+The JSON output lists counts, discovery exclusions, metadata warnings and
+unassigned ranges with their paths, heading ancestry, inclusive line ranges and
+original-byte SHA-256 hashes. "Unassigned" here means not covered by eligible
+approved evidence: it also includes non-locked or disputed ranges, even if a
+grant exists. A missing map leaves all sections unassigned; an invalid or stale
+map is an error, not an empty inventory. Outputs may contain private paths and
+headings; keep both terminal output and the candidate sheet private.
+
+The optional sheet is created only under `PATH/.story/`, with owner-only file
+permissions, and never overwrites an existing file. Relative review paths are
+relative to the workspace root; any intermediate directories must already
+exist. It contains no source text, has blank ownership and decision fields,
+and is explicitly unapproved. It is not a source map and cannot grant authority.
+Originals, source map and ledger are not changed.
+
+To map one topic, inspect its indicated source lines and current hash, decide
+the exact fact key, owner, continuity, snapshot and status, and complete any
+applicable conflict review. Record the author's explicit matching grant decision
+in the private ledger and add only that reviewed grant to the private source
+map according to [the ownership and ledger contract](docs/BIBLE_FORMAT.md#source-ownership-and-the-decision-ledger).
+Legacy or disputed material also requires applicable finding resolutions;
+approval alone does not release a withheld range. Leave all other candidates
+out of the map and rerun the inventory. No filename or candidate sheet is an
+approval; editing these author-controlled records is a separate manual action.
+
 An intelligent story development assistant that combines Retrieval-Augmented Generation (RAG) with web research to support creative collaboration on the Black Horizon / Paint It Black series. Evolved from a simple RAG system into a full AI collaborator that maintains canon fidelity while providing research-augmented creative support.
 
 ## Problem Solved
